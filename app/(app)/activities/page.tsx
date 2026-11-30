@@ -124,7 +124,7 @@ export default function ActivitiesPage() {
           .filter(i => !filterType || i.type === filterType)
           .map(i => ({
             id: i.id, agency_id: '', lead_id: i.lead?.id ?? null, person_id: i.person?.id ?? null, assigned_to: null,
-            type: i.type, title: i.title, description: i.description, due_date: i.due_date, end_date: null,
+            type: i.type, title: i.title, description: i.description, due_date: i.due_date, end_date: i.end_date ?? null,
             completed: false, completed_at: null, source: 'projected', notification_id: null, created_at: i.due_date,
             leads: i.lead, people: i.person,
           })))

@@ -42,7 +42,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ token: str
 
   const { data: activities, error: activitiesError } = await supabase
     .from('activities')
-    .select('id, title, due_date, lead_id, person_id')
+    .select('id, title, due_date, end_date, lead_id, person_id')
     .in('source', ['notification', 'next_call'])
     .eq('assigned_to', user.id)
     .not('due_date', 'is', null)
@@ -62,6 +62,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ token: str
       title: a.title as string,
       description: link ? `Ver no FormaCR: https://app.formacr.pt${link}` : 'Ver no FormaCR',
       dueDate: a.due_date as string,
+      endDate: (a.end_date as string | null) ?? null,
     }
   })
 

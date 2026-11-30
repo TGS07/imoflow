@@ -8,6 +8,7 @@ export type IcsEvent = {
   title: string
   description: string
   dueDate: string // ISO 8601
+  endDate?: string | null // ISO 8601 (ex. chamadas de 10 min)
 }
 
 function escapeIcsText(text: string): string {
@@ -42,6 +43,7 @@ export function buildIcsFeed(events: IcsEvent[]): string {
       `UID:${event.id}@formacr.pt`,
       `DTSTAMP:${stamp}`,
       `DTSTART:${formatIcsDate(event.dueDate)}`,
+      ...(event.endDate ? [`DTEND:${formatIcsDate(event.endDate)}`] : []),
       `SUMMARY:${escapeIcsText(event.title)}`,
       `DESCRIPTION:${escapeIcsText(event.description)}`,
       'END:VEVENT'

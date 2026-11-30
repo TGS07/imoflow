@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { matchSpecialDatesToday } from '@/lib/contacts/special-dates'
-import { lisbonToIso, todayLisbon } from '@/lib/calendar/next-call-activity'
+import { lisbonToIso, todayLisbon, loadBusy, pickCallSlot, CALL_DAY_START } from '@/lib/calendar/call-slots'
 
 // Entradas PREVISTAS para o calendário (não gravadas na BD): o que vai
 // acontecer nos próximos dias se nada mudar —
@@ -17,6 +17,7 @@ export type ProjectedItem = {
   title: string
   description: string
   due_date: string
+  end_date?: string | null
   person?: { id: string; name: string }
   lead?: { id: string; name: string }
 }
@@ -142,6 +143,22 @@ export async function GET(request: Request) {
           })
         }
       }
+    }
+  }
+
+  // Chamadas previstas: 10 min cada, em horários separados a partir das 09:00
+  // (sem colidir com o que já está no calendário); se o dia encher, passam
+  // para o dia seguinte — igual ao que o cron vai fazer no próprio dia.
+  const calls = items
+    .filter(i => i.type === 'chamada')
+    .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.title.localeCompare(b.title, 'pt'))
+  if (calls.length) {
+    const busy = await loadBusy(supabase, user.id, from)
+    for (const call of calls) {
+      const slot = pickCallSlot(lisbonDate(call.due_date), CALL_DAY_START, busy)
+      call.due_date = slot.start
+      call.end_date = slot.end
+      busy.push({ start: Date.parse(slot.start), end: Date.parse(slot.end) })
     }
   }
 

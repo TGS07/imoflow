@@ -100,7 +100,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   // Próxima chamada → entrada 'chamada' no calendário, no dia/hora escolhidos
-  // (next_call_due = ISO com a hora; sem hora assume 10:00 de Lisboa).
+  // (next_call_due = ISO com a hora; sem hora vai para o primeiro horário
+  // livre de 10 min a partir das 09:00 — ver lib/calendar/call-slots.ts).
   if ('next_call_at' in update) {
     await syncNextCallActivity(
       supabase,
