@@ -1,16 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { parseCallFromNotes } from '@/lib/contacts/note-call-date'
+import { findCallSlot, lisbonDateAndMinute, lisbonToIso, todayLisbon } from '@/lib/calendar/call-slots'
 
-export const DEFAULT_NEXT_CALL_TIME = '10:00'
-
-// Converte "YYYY-MM-DD" + "HH:MM" em hora de Lisboa para ISO (UTC), sem
-// depender do fuso do servidor (a Vercel corre em UTC).
-export function lisbonToIso(date: string, time: string = DEFAULT_NEXT_CALL_TIME): string {
-  const asUtc = new Date(`${date}T${time}:00Z`)
-  const lisbon = new Date(asUtc.toLocaleString('en-US', { timeZone: 'Europe/Lisbon' }))
-  const utc = new Date(asUtc.toLocaleString('en-US', { timeZone: 'UTC' }))
-  return new Date(asUtc.getTime() - (lisbon.getTime() - utc.getTime())).toISOString()
-}
+export { lisbonToIso, todayLisbon }
 
 type PersonForCall = { id: string; name: string; agency_id: string; assigned_to: string | null; phone?: string | null }
 
@@ -34,16 +26,21 @@ export async function syncNextCallActivity(
 
   if (!nextCallAt) return
 
-  const due = dueIso && !Number.isNaN(Date.parse(dueIso)) ? new Date(dueIso).toISOString() : lisbonToIso(nextCallAt)
+  // Hora escolhida (se houver) ou 09:00; se já houver outra chamada a essa
+  // hora, vai para o próximo horário livre de 10 min (ou para o dia seguinte).
+  const userId = person.assigned_to ?? fallbackUserId
+  const explicit = dueIso && !Number.isNaN(Date.parse(dueIso)) ? lisbonDateAndMinute(new Date(dueIso)) : null
+  const slot = await findCallSlot(supabase, userId, explicit?.date ?? nextCallAt, explicit?.minute ?? null)
   const { error } = await supabase.from('activities').insert({
     agency_id: person.agency_id,
     person_id: person.id,
     lead_id: null,
-    assigned_to: person.assigned_to ?? fallbackUserId,
+    assigned_to: userId,
     type: 'chamada',
     title: `Ligar: ${person.name}`,
     description: person.phone ? `Próxima chamada agendada · ${person.phone}` : 'Próxima chamada agendada',
-    due_date: due,
+    due_date: slot.start,
+    end_date: slot.end,
     completed: false,
     source: 'next_call',
   })
@@ -59,11 +56,6 @@ export async function completeNextCallActivity(supabase: SupabaseClient, personI
     .eq('source', 'next_call')
     .eq('completed', false)
   if (error) console.error('Failed to complete next-call activity:', error.message)
-}
-
-// Data de hoje em Lisboa (YYYY-MM-DD), independente do fuso do servidor.
-export function todayLisbon(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon' }).format(now)
 }
 
 // Quando as notas dizem "ligar a 25/11 - 17h", agenda a próxima chamada do
@@ -90,6 +82,7 @@ export async function applyNoteCall(
     console.error('Failed to set next_call_at from notes:', error.message)
     return null
   }
-  await syncNextCallActivity(supabase, person, found.date, lisbonToIso(found.date, found.time ?? DEFAULT_NEXT_CALL_TIME), fallbackUserId)
+  // Sem hora nas notas → primeiro horário livre do dia (não tudo às 10:00).
+  await syncNextCallActivity(supabase, person, found.date, found.time ? lisbonToIso(found.date, found.time) : null, fallbackUserId)
   return found.date
 }

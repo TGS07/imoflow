@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ActivityType } from '@/types'
+import { findCallSlot } from '@/lib/calendar/call-slots'
 
 export type MirrorTarget =
   | { kind: 'person'; id: string }
@@ -48,15 +49,22 @@ export async function mirrorNotificationToCalendar(params: MirrorNotificationPar
 
   if (existing) return
 
+  // Chamadas ("Falta contactar", "Ligar") não ficam todas à hora do cron:
+  // cada uma ocupa 10 min no primeiro horário livre de hoje (ou de amanhã,
+  // se o dia já estiver cheio). As restantes ficam no momento da notificação.
+  const activityType = type ?? 'tarefa'
+  const slot = activityType === 'chamada' ? await findCallSlot(supabase, assignedTo, null) : null
+
   const { error } = await supabase.from('activities').insert({
     agency_id: agencyId,
     lead_id: target?.kind === 'lead' ? target.id : null,
     person_id: target?.kind === 'person' ? target.id : null,
     assigned_to: assignedTo,
-    type: type ?? 'tarefa',
+    type: activityType,
     title,
     description: description ?? null,
-    due_date: new Date().toISOString(),
+    due_date: slot?.start ?? new Date().toISOString(),
+    end_date: slot?.end ?? null,
     completed: false,
     source: 'notification',
     notification_id: notificationId,
