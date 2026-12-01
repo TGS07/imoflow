@@ -6,7 +6,7 @@ import type { Person } from '@/types'
 import { CONTACT_TYPES, capacityMeta, contactTypeMeta, avatarColor, type ContactTypeKey } from '@/lib/contacts/constants'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { NewContactModal } from '@/components/contacts/NewContactModal'
-import { ContactFilters, EMPTY_FILTERS, applyContactFilters, type ContactFilterState } from '@/components/contacts/ContactFilters'
+import { ContactFilters, EMPTY_FILTERS, applyContactFilters, removalPipelineOptions, type ContactFilterState } from '@/components/contacts/ContactFilters'
 import { buildWaLink, formatPhoneDisplay, normalizePhone } from '@/lib/whatsapp/utils'
 import { Icon } from '@/components/ui/Icon'
 import { PipelineRemovalTags } from '@/components/contacts/PipelineRemovalTags'
@@ -100,12 +100,15 @@ export default function PeoplePage() {
         (p.address ?? '').toLowerCase().includes(q) ||
         (p.details?.search_zone ?? '').toLowerCase().includes(q) ||
         (p.details?.selling_zone ?? '').toLowerCase().includes(q) ||
-        (p.details?.working_zone ?? '').toLowerCase().includes(q)
+        (p.details?.working_zone ?? '').toLowerCase().includes(q) ||
+        // Tags «Retirado · <pipeline>»: pesquisar «retirado» ou o nome da pipeline
+        (p.pipeline_removals ?? []).some(r => `retirado ${r.pipeline_name}`.toLowerCase().includes(q))
       )
     }
     return list
   }, [people, filters, activeTypes, search, onlyRemoved])
 
+  const removalPipelines = useMemo(() => removalPipelineOptions(people), [people])
   const removedCount = useMemo(() => people.filter(p => (p.pipeline_removals ?? []).length > 0).length, [people])
 
   const duplicateCount = useMemo(() => {
@@ -203,7 +206,7 @@ export default function PeoplePage() {
       </div>
 
       {showFilters && (
-        <ContactFilters value={filters} onChange={setFilters} onClose={() => setShowFilters(false)} />
+        <ContactFilters value={filters} onChange={setFilters} onClose={() => setShowFilters(false)} removalPipelines={removalPipelines} />
       )}
 
       {/* Content */}

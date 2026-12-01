@@ -11,12 +11,15 @@ export type ContactFilterState = {
   hasExclusivity: boolean
   activeSeller: boolean
   alreadyBought: boolean
+  /** pipeline_ids — mostra contactos retirados de qualquer uma destas pipelines */
+  removedFrom: string[]
 }
 
 export const EMPTY_FILTERS: ContactFilterState = {
   capacities: [], sources: [], onlyRegular: false,
   hasGarage: false, hasBalcony: false, hasExclusivity: false,
   activeSeller: false, alreadyBought: false,
+  removedFrom: [],
 }
 
 export function applyContactFilters(people: Person[], f: ContactFilterState): Person[] {
@@ -29,6 +32,7 @@ export function applyContactFilters(people: Person[], f: ContactFilterState): Pe
     if (f.hasExclusivity && !p.details?.has_exclusivity) return false
     if (f.activeSeller && !p.details?.is_active_seller) return false
     if (f.alreadyBought && !p.details?.already_bought) return false
+    if (f.removedFrom.length && !(p.pipeline_removals ?? []).some(r => f.removedFrom.includes(r.pipeline_id))) return false
     return true
   })
 }
@@ -79,12 +83,26 @@ function Check({ checked, onChange, label, sub }: { checked: boolean; onChange: 
   )
 }
 
-export function ContactFilters({ value, onChange, onClose }: {
+// Pipelines que aparecem em alguma tag «Retirado» (para o filtro), com contagem
+export function removalPipelineOptions(people: Person[]): { id: string; name: string; count: number }[] {
+  const map = new Map<string, { id: string; name: string; count: number }>()
+  for (const p of people) {
+    for (const r of p.pipeline_removals ?? []) {
+      const cur = map.get(r.pipeline_id)
+      if (cur) cur.count++
+      else map.set(r.pipeline_id, { id: r.pipeline_id, name: r.pipeline_name, count: 1 })
+    }
+  }
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt'))
+}
+
+export function ContactFilters({ value, onChange, onClose, removalPipelines = [] }: {
   value: ContactFilterState
   onChange: (f: ContactFilterState) => void
   onClose: () => void
+  removalPipelines?: { id: string; name: string; count: number }[]
 }) {
-  const toggleArr = (key: 'capacities' | 'sources', v: string) => {
+  const toggleArr = (key: 'capacities' | 'sources' | 'removedFrom', v: string) => {
     const arr = value[key].includes(v) ? value[key].filter(x => x !== v) : [...value[key], v]
     onChange({ ...value, [key]: arr })
   }
@@ -130,6 +148,20 @@ export function ContactFilters({ value, onChange, onClose }: {
           ))}
         </div>
       </div>
+
+      {removalPipelines.length > 0 && (
+        <>
+          <div style={{ height: 1, background: 'var(--border)', margin: '16px 0' }} />
+          <div>
+            <div style={{ ...heading, color: 'var(--red)' }}>Retirado da pipeline</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+              {removalPipelines.map(rp => (
+                <Check key={rp.id} checked={value.removedFrom.includes(rp.id)} onChange={() => toggleArr('removedFrom', rp.id)} label={rp.name} sub={String(rp.count)} />
+              ))}
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Actions */}
       <div style={{
