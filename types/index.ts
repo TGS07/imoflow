@@ -119,6 +119,14 @@ export type Person = {
   traits: string[]
   next_call_at: string | null
   created_at: string
+  /** Pipelines de onde o contacto foi retirado (tag vermelha). */
+  pipeline_removals?: PipelineRemoval[]
+}
+
+export type PipelineRemoval = {
+  pipeline_id: string
+  pipeline_name: string
+  removed_at: string
 }
 
 export type Organization = {

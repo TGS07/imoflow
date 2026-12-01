@@ -12,7 +12,7 @@ export async function GET(request: Request) {
 
   let query = supabase
     .from('people')
-    .select('*, leads(id, name, stage_id, deal_value, pipeline_stages(name, color))')
+    .select('*, leads(id, name, stage_id, deal_value, pipeline_stages(name, color)), pipeline_removals:contact_pipeline_removals(pipeline_id, pipeline_name, removed_at)')
     .order('last_interaction_at', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false })
 

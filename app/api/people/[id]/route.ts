@@ -18,6 +18,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const { data, error } = await supabase
     .from('people')
     .select(`*, leads(id, name, stage_id, pipeline_id, deal_value, expected_close_date, created_at, pipeline_stages(name, color, is_won, is_lost), pipelines(name)),
+      pipeline_removals:contact_pipeline_removals(pipeline_id, pipeline_name, removed_at),
       properties_as_seller:properties!seller_id(id, title, status, price, reference, visit_activity),
       properties_as_buyer:properties!buyer_id(id, title, status, price, reference, visit_activity),
       property_consultants(id, properties(id, title, status, price, reference, visit_activity))`)

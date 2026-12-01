@@ -9,6 +9,7 @@ import { NewContactModal } from '@/components/contacts/NewContactModal'
 import { ContactFilters, EMPTY_FILTERS, applyContactFilters, type ContactFilterState } from '@/components/contacts/ContactFilters'
 import { buildWaLink, formatPhoneDisplay, normalizePhone } from '@/lib/whatsapp/utils'
 import { Icon } from '@/components/ui/Icon'
+import { PipelineRemovalTags } from '@/components/contacts/PipelineRemovalTags'
 
 const STALE_DAYS = 10
 
@@ -68,6 +69,7 @@ export default function PeoplePage() {
   const [activeTypes, setActiveTypes] = useState<ContactTypeKey[]>([])
   const [showModal, setShowModal] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
+  const [onlyRemoved, setOnlyRemoved] = useState(false)
   const [filters, setFilters] = useState<ContactFilterState>(EMPTY_FILTERS)
   const router = useRouter()
 
@@ -88,6 +90,7 @@ export default function PeoplePage() {
   const visible = useMemo(() => {
     let list = applyContactFilters(people, filters)
     if (activeTypes.length) list = list.filter(p => (p.types ?? []).some(t => activeTypes.includes(t)))
+    if (onlyRemoved) list = list.filter(p => (p.pipeline_removals ?? []).length > 0)
     const q = search.trim().toLowerCase()
     if (q) {
       list = list.filter(p =>
@@ -101,7 +104,9 @@ export default function PeoplePage() {
       )
     }
     return list
-  }, [people, filters, activeTypes, search])
+  }, [people, filters, activeTypes, search, onlyRemoved])
+
+  const removedCount = useMemo(() => people.filter(p => (p.pipeline_removals ?? []).length > 0).length, [people])
 
   const duplicateCount = useMemo(() => {
     const seen = new Map<string, number>()
@@ -114,7 +119,7 @@ export default function PeoplePage() {
     return [...seen.values()].filter(n => n > 1).length
   }, [people])
 
-  const filtering = search.trim().length > 0 || activeTypes.length > 0 || JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS)
+  const filtering = search.trim().length > 0 || activeTypes.length > 0 || onlyRemoved || JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS)
 
   return (
     <div className="page-enter" style={{ padding: 'var(--space-6) var(--space-8)' }}>
@@ -169,6 +174,16 @@ export default function PeoplePage() {
               </button>
             )
           })}
+          {removedCount > 0 && (
+            <button
+              onClick={() => setOnlyRemoved(v => !v)}
+              className="chip"
+              title="Contactos retirados de alguma pipeline"
+              style={onlyRemoved ? { background: 'rgba(220,38,38,0.10)', color: 'var(--red)', borderColor: 'rgba(220,38,38,0.4)' } : { color: 'var(--red)' }}
+            >
+              Retirados da pipeline ({removedCount})
+            </button>
+          )}
         </div>
         <div className="contacts-search-row">
           <div className="contacts-search-wrap">
@@ -237,6 +252,7 @@ export default function PeoplePage() {
                           <div className="contacts-name-info">
                             <span className="contacts-name">{p.name}</span>
                             <span className="contacts-summary"><SummaryLine p={p} /></span>
+                            <PipelineRemovalTags removals={p.pipeline_removals} compact />
                           </div>
                         </div>
                       </td>
@@ -319,6 +335,9 @@ export default function PeoplePage() {
                         )}
                       </div>
                       <div className="contacts-summary" style={{ marginTop: 3 }}><SummaryLine p={p} /></div>
+                      {(p.pipeline_removals ?? []).length > 0 && (
+                        <div style={{ marginTop: 6 }}><PipelineRemovalTags removals={p.pipeline_removals} compact /></div>
+                      )}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 8, fontSize: 12, color: 'var(--muted)' }}>
                         {p.phone && <span>{formatPhoneDisplay(p.phone)}</span>}
                         <span className={stale ? 'contacts-stale' : ''}>
