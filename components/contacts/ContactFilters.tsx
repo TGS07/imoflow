@@ -32,7 +32,11 @@ export function applyContactFilters(people: Person[], f: ContactFilterState): Pe
     if (f.hasExclusivity && !p.details?.has_exclusivity) return false
     if (f.activeSeller && !p.details?.is_active_seller) return false
     if (f.alreadyBought && !p.details?.already_bought) return false
-    if (f.removedFrom.length && !(p.pipeline_removals ?? []).some(r => f.removedFrom.includes(r.pipeline_id))) return false
+    if (f.removedFrom.length) {
+      const rem = p.pipeline_removals ?? []
+      const ok = f.removedFrom.includes(ANY_PIPELINE) ? rem.length > 0 : rem.some(r => f.removedFrom.includes(r.pipeline_id))
+      if (!ok) return false
+    }
     return true
   })
 }
@@ -83,9 +87,17 @@ function Check({ checked, onChange, label, sub }: { checked: boolean; onChange: 
   )
 }
 
-// Pipelines que aparecem em alguma tag «Retirado» (para o filtro), com contagem
-export function removalPipelineOptions(people: Person[]): { id: string; name: string; count: number }[] {
+/** Valor especial em `removedFrom`: retirado de qualquer pipeline. */
+export const ANY_PIPELINE = '__any__'
+
+// Opções do filtro «Retirado da pipeline»: todas as pipelines da agência
+// (mesmo sem ninguém retirado ainda) + as que aparecem nas tags, com contagem.
+export function removalPipelineOptions(
+  people: Person[],
+  pipelines: { id: string; name: string }[] = [],
+): { id: string; name: string; count: number }[] {
   const map = new Map<string, { id: string; name: string; count: number }>()
+  for (const pl of pipelines) map.set(pl.id, { id: pl.id, name: pl.name, count: 0 })
   for (const p of people) {
     for (const r of p.pipeline_removals ?? []) {
       const cur = map.get(r.pipeline_id)
@@ -96,11 +108,13 @@ export function removalPipelineOptions(people: Person[]): { id: string; name: st
   return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt'))
 }
 
-export function ContactFilters({ value, onChange, onClose, removalPipelines = [] }: {
+export function ContactFilters({ value, onChange, onClose, removalPipelines = [], totalRemoved = 0 }: {
   value: ContactFilterState
   onChange: (f: ContactFilterState) => void
   onClose: () => void
   removalPipelines?: { id: string; name: string; count: number }[]
+  /** nº de contactos com pelo menos uma tag «Retirado» */
+  totalRemoved?: number
 }) {
   const toggleArr = (key: 'capacities' | 'sources' | 'removedFrom', v: string) => {
     const arr = value[key].includes(v) ? value[key].filter(x => x !== v) : [...value[key], v]
@@ -149,19 +163,28 @@ export function ContactFilters({ value, onChange, onClose, removalPipelines = []
         </div>
       </div>
 
-      {removalPipelines.length > 0 && (
-        <>
-          <div style={{ height: 1, background: 'var(--border)', margin: '16px 0' }} />
-          <div>
-            <div style={{ ...heading, color: 'var(--red)' }}>Retirado da pipeline</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-              {removalPipelines.map(rp => (
-                <Check key={rp.id} checked={value.removedFrom.includes(rp.id)} onChange={() => toggleArr('removedFrom', rp.id)} label={rp.name} sub={String(rp.count)} />
-              ))}
-            </div>
+      <div style={{ height: 1, background: 'var(--border)', margin: '16px 0' }} />
+
+      {/* Retirado da pipeline — sempre visível */}
+      <div>
+        <div style={{ ...heading, color: 'var(--red)' }}>Retirado da pipeline</div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+          <Check
+            checked={value.removedFrom.includes(ANY_PIPELINE)}
+            onChange={() => toggleArr('removedFrom', ANY_PIPELINE)}
+            label="Qualquer pipeline"
+            sub={String(totalRemoved)}
+          />
+          {removalPipelines.map(rp => (
+            <Check key={rp.id} checked={value.removedFrom.includes(rp.id)} onChange={() => toggleArr('removedFrom', rp.id)} label={rp.name} sub={String(rp.count)} />
+          ))}
+        </div>
+        {totalRemoved === 0 && (
+          <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 8 }}>
+            Ainda ninguém foi retirado de uma pipeline. Quando tirares alguém, aparece aqui.
           </div>
-        </>
-      )}
+        )}
+      </div>
 
       {/* Actions */}
       <div style={{
