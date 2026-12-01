@@ -15,6 +15,7 @@ import { ConsultantProperties } from '@/components/contacts/ConsultantProperties
 import { REGULAR_INTERVAL_PRESETS } from '@/lib/contacts/special-dates'
 import { DocumentList } from '@/components/shared/DocumentList'
 import { ContactEngagementBar } from '@/components/contacts/ContactEngagementBar'
+import { PipelineRemovalTags } from '@/components/contacts/PipelineRemovalTags'
 import { TRAIT_SUGGESTIONS, VISIT_ACTIVITY } from '@/lib/contacts/engagement'
 import type { PropertyVisitActivity } from '@/types'
 
@@ -293,6 +294,11 @@ export function ContactDetailPanel({ personId, embedded = false, onClose, onChan
       setPipelineSelection([])
       setPropertyChoice('')
     }
+  }
+
+  async function dismissRemoval(pipelineId: string) {
+    setPerson(prev => prev ? { ...prev, pipeline_removals: (prev.pipeline_removals ?? []).filter(r => r.pipeline_id !== pipelineId) } : prev)
+    await fetch(`/api/people/${id}/pipeline-removals?pipeline_id=${pipelineId}`, { method: 'DELETE' }).catch(() => {})
   }
 
   async function removeFromPipeline(leadId: string) {
@@ -862,6 +868,12 @@ export function ContactDetailPanel({ personId, embedded = false, onClose, onChan
                 <div className="font-display" style={{ fontSize: 'var(--fs-md)' }}>Negócios</div>
                 <Link href={`/leads?person_id=${id}`} style={{ fontSize: 'var(--fs-xs)', color: 'var(--gold)', fontWeight: 600, textDecoration: 'none' }}>Ver todos →</Link>
               </div>
+
+              {(person.pipeline_removals ?? []).length > 0 && (
+                <div style={{ marginBottom: 12 }}>
+                  <PipelineRemovalTags removals={person.pipeline_removals} onDismiss={dismissRemoval} />
+                </div>
+              )}
 
               {(!person.leads || person.leads.length === 0) ? (
                 <div style={{ padding: '18px 0', textAlign: 'center', color: 'var(--muted)', fontSize: 'var(--fs-sm)' }}>
