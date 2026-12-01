@@ -70,6 +70,7 @@ export default function PeoplePage() {
   const [showModal, setShowModal] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
   const [onlyRemoved, setOnlyRemoved] = useState(false)
+  const [pipelines, setPipelines] = useState<{ id: string; name: string }[]>([])
   const [filters, setFilters] = useState<ContactFilterState>(EMPTY_FILTERS)
   const router = useRouter()
 
@@ -83,6 +84,13 @@ export default function PeoplePage() {
   }, [])
 
   useEffect(() => { fetchPeople() }, [fetchPeople])
+
+  useEffect(() => {
+    fetch('/api/pipelines')
+      .then(r => (r.ok ? r.json() : []))
+      .then((list: { id: string; name: string }[]) => setPipelines(list.map(p => ({ id: p.id, name: p.name }))))
+      .catch(() => {})
+  }, [])
 
   const toggleType = (t: ContactTypeKey) =>
     setActiveTypes(prev => (prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t]))
@@ -108,7 +116,7 @@ export default function PeoplePage() {
     return list
   }, [people, filters, activeTypes, search, onlyRemoved])
 
-  const removalPipelines = useMemo(() => removalPipelineOptions(people), [people])
+  const removalPipelines = useMemo(() => removalPipelineOptions(people, pipelines), [people, pipelines])
   const removedCount = useMemo(() => people.filter(p => (p.pipeline_removals ?? []).length > 0).length, [people])
 
   const duplicateCount = useMemo(() => {
@@ -206,7 +214,7 @@ export default function PeoplePage() {
       </div>
 
       {showFilters && (
-        <ContactFilters value={filters} onChange={setFilters} onClose={() => setShowFilters(false)} removalPipelines={removalPipelines} />
+        <ContactFilters value={filters} onChange={setFilters} onClose={() => setShowFilters(false)} removalPipelines={removalPipelines} totalRemoved={removedCount} />
       )}
 
       {/* Content */}
