@@ -187,6 +187,7 @@ export type LeadSource = 'site' | 'instagram' | 'facebook' | 'referencia' | 'out
 export type Lead = {
   id: string
   agency_id: string
+  lead_webhook_id?: string | null // chegou por uma ligação (campanha/landing)
   assigned_to: string | null
   name: string
   email: string | null
