@@ -122,7 +122,7 @@ export async function POST(request: Request) {
   const agencyId = webhook.agency_id
   const phone = lead.phone ? normalizePhone(lead.phone) : null
   const name = lead.name ?? lead.email ?? (lead.phone as string)
-  const notes = buildLeadNotes(lead, webhook.name)
+  const notes = buildLeadNotes(lead)
 
   // Destinos: todas as regras de encaminhamento que batem (ex.: interesse
   // contém "comprar" → Comprador; "vender_para_comprar" → Vendedor e

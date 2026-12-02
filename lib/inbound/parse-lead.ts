@@ -30,8 +30,6 @@ const ALIASES: Record<Exclude<keyof InboundLead, 'extras' | 'budget'> | 'budget'
   budget: ['budget', 'orcamento', 'preco', 'price', 'valor', 'max_price'],
 }
 
-const ALL_ALIASES = new Set(Object.values(ALIASES).flat())
-
 // "Nome Completo" / "e-mail" / "Telemóvel" → nome_completo / e_mail / telemovel
 export function normalizeKey(key: string): string {
   return key
@@ -85,7 +83,12 @@ export function parseInboundLead(raw: Record<string, unknown>): InboundLead {
       if (!byKey.has(alias)) continue
       const v = toText(byKey.get(alias), max)
       used.add(alias)
-      if (v) return v
+      if (v) {
+        // Os outros nomes do mesmo campo (ex.: form_name/ad_name depois de
+        // campaign_name, "canal" depois de platform) não vão para as notas
+        for (const a of ALIASES[field]) used.add(a)
+        return v
+      }
     }
     return null
   }
@@ -129,18 +132,10 @@ export function parseInboundLead(raw: Record<string, unknown>): InboundLead {
     'form_id', 'page_id', 'adgroup_id', 'ad_id', 'campaign_id',
     'adset_id', 'adset_name', 'is_organic', 'lead_status', 'inbox_url',
   ])
-  // Campos já guardados noutro alias (ex.: "name" e "nome" com o mesmo valor)
-  const picked = new Set(
-    [lead.name, lead.phone, lead.email, lead.message, lead.source, lead.campaign, lead.zone, lead.typology]
-      .filter(Boolean).map(v => String(v).toLowerCase())
-  )
   for (const [k, v] of byKey) {
     if (used.has(k) || IGNORE.has(k)) continue
-    if (ALL_ALIASES.has(k) && picked.has(String(toText(v, 300)).toLowerCase())) continue
     const text = toText(v, 300)
-    // Respostas de escolha do Meta vêm como "vender_para_comprar" / "350k_600k"
-    const pretty = text && /^[\p{L}\d]+(_[\p{L}\d]+)+$/u.test(text) ? text.replace(/_/g, ' ') : text
-    if (pretty && lead.extras.length < 15) lead.extras.push([k.replace(/_/g, ' '), pretty])
+    if (text && lead.extras.length < 15) lead.extras.push([k, text])
   }
   return lead
 }
@@ -161,15 +156,87 @@ export function mapLeadSource(source: string | null): string {
   return 'outro'
 }
 
-export function buildLeadNotes(lead: InboundLead, connectionName: string): string {
+// ── Notas da lead ────────────────────────────────────────────────────────────
+// Uma informação por linha, com nomes legíveis:
+//   Origem: Instagram
+//   Campanha: Century 21 LUX
+//   Interesse: Comprar
+//   Faixa de orçamento: 350k – 600k
+
+const SOURCE_LABELS: Record<string, string> = {
+  instagram: 'Instagram', facebook: 'Facebook', site: 'Site', referencia: 'Referência',
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  faixa_orcamento: 'Faixa de orçamento',
+  perfil_compra: 'Perfil de compra',
+  rgpd_consentimento: 'Consentimento RGPD',
+  consentimento: 'Consentimento RGPD',
+}
+
+// Palavras que chegam sem acentos dos formulários
+const ACCENTS: Record<string, string> = {
+  orcamento: 'orçamento', credito: 'crédito', proprios: 'próprios', proprio: 'próprio',
+  informacao: 'informação', localizacao: 'localização', habitacao: 'habitação',
+  nao: 'não', opcao: 'opção', avaliacao: 'avaliação', area: 'área',
+}
+
+function withAccents(text: string): string {
+  return text.replace(/\p{L}+/gu, w => ACCENTS[w.toLowerCase()] ?? w)
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+function fieldLabel(key: string): string {
+  return FIELD_LABELS[key] ?? capitalize(withAccents(key.replace(/_/g, ' ')))
+}
+
+function fieldValue(value: string): string {
+  const v = value.trim()
+  if (/^(true|yes|sim)$/i.test(v)) return 'Sim'
+  if (/^(false|no|nao|não)$/i.test(v)) return 'Não'
+  // Escalões do Meta: "350k_600k" → "350k – 600k"
+  const range = v.match(/^(\d+[km]?)_(\d+[km]?)$/i)
+  if (range) return `${range[1]} – ${range[2]}`
+  // Respostas de escolha: "vender_para_comprar" → "Vender para comprar"
+  if (/^[\p{L}\d]+(_[\p{L}\d]+)+$/u.test(v)) return capitalize(withAccents(v.replace(/_/g, ' ')))
+  return /^\p{Ll}/u.test(v) && !v.includes('@') && !/^https?:/.test(v) ? capitalize(withAccents(v)) : v
+}
+
+// "[Lead] [Form] Century 21 LUX {AD-GN}" → "Century 21 LUX"
+export function cleanCampaign(campaign: string): string {
+  const noBraces = campaign.replace(/\{[^}]*\}/g, ' ')
+  const outside = noBraces.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim()
+  if (outside) return outside
+  const inside = [...noBraces.matchAll(/\[([^\]]*)\]/g)].map(m => m[1].trim()).filter(Boolean)
+  return inside.length ? inside.join(' · ') : campaign.trim()
+}
+
+export function buildLeadNotes(lead: InboundLead): string {
   const lines: string[] = []
-  if (lead.message) lines.push(lead.message)
-  const meta: string[] = [`Via ${connectionName}`]
-  if (lead.source) meta.push(`origem: ${lead.source}`)
-  if (lead.campaign) meta.push(`campanha: ${lead.campaign}`)
-  lines.push(`(${meta.join(' · ')})`)
-  for (const [k, v] of lead.extras) lines.push(`${k}: ${v}`)
-  return lines.join('\n').slice(0, 4000)
+  if (lead.message) lines.push(lead.message, '')
+  if (lead.source) {
+    const label = SOURCE_LABELS[mapLeadSource(lead.source)]
+    const generic = /^(ig|fb|instagram|facebook|meta|site|web)$/i.test(lead.source.trim())
+    // "landing-moinho-novo" → "Site (landing-moinho-novo)"; "ig" → "Instagram"
+    lines.push(`Origem: ${label ? (generic ? label : `${label} (${lead.source})`) : fieldValue(lead.source)}`)
+  }
+  if (lead.campaign) lines.push(`Campanha: ${cleanCampaign(lead.campaign)}`)
+  // Consentimento sempre no fim
+  const isConsent = (k: string) => /consentimento|consent|rgpd|gdpr/.test(k)
+  const extras = [...lead.extras.filter(([k]) => !isConsent(k)), ...lead.extras.filter(([k]) => isConsent(k))]
+  for (const [k, v] of extras) {
+    if (isConsent(k)) {
+      const date = /^\d{4}-\d{2}-\d{2}T/.test(v) ? new Date(v) : null
+      const when = date && !isNaN(date.getTime()) ? date.toLocaleDateString('pt-PT', { timeZone: 'Europe/Lisbon' }) : null
+      lines.push(`Consentimento RGPD: ${when ? `Sim (${when})` : fieldValue(v)}`)
+    } else {
+      lines.push(`${fieldLabel(k)}: ${fieldValue(v)}`)
+    }
+  }
+  return lines.join('\n').trim().slice(0, 4000)
 }
 
 // ── Encaminhamento automático ────────────────────────────────────────────────
