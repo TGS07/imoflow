@@ -228,6 +228,7 @@ export async function POST(request: Request) {
       .from('leads')
       .insert({
         agency_id: agencyId,
+        lead_webhook_id: webhook.id, // filtro «Leads da campanha»
         person_id: personId, // sem contacto, o trigger leads_ensure_contact cria um
         pipeline_id: pipelineId,
         stage_id: stageId,

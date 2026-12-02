@@ -22,6 +22,8 @@ export async function GET(request: Request) {
   const personId = searchParams.get('person_id')
   const pipelineId = searchParams.get('pipeline_id')
   const propertyId = searchParams.get('property_id')
+  // «Leads da campanha»: só as que chegaram por uma ligação (Meta, landings…)
+  const fromCampaign = searchParams.get('from_campaign') === '1'
 
   let query = supabase
     .from('leads')
@@ -34,6 +36,7 @@ export async function GET(request: Request) {
   if (personId) query = query.eq('person_id', personId)
   if (pipelineId) query = query.eq('pipeline_id', pipelineId)
   if (propertyId) query = query.eq('property_id', propertyId)
+  if (fromCampaign) query = query.not('lead_webhook_id', 'is', null)
   if (search) {
     const term = search.replace(/[%_\\]/g, '\\$&')
     query = query.or(`name.ilike.%${term}%,email.ilike.%${term}%,phone.ilike.%${term}%`)

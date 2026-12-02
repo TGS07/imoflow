@@ -30,6 +30,7 @@ export default function LeadsPage() {
   const [stageFilter, setStageFilter] = useState('')
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [pipelineFilter, setPipelineFilter] = useState('')
+  const [campaignOnly, setCampaignOnly] = useState(false)
   const [showModal, setShowModal] = useState(false)
   const [page, setPage] = useState(1)
   const router = useRouter()
@@ -54,6 +55,7 @@ export default function LeadsPage() {
     if (stageFilter) params.set('stage_id', stageFilter)
     else if (pipelineFilter) params.set('pipeline_id', pipelineFilter)
     if (personFilter) params.set('person_id', personFilter)
+    if (campaignOnly) params.set('from_campaign', '1')
     try {
       const res = await fetch(`/api/leads?${params}`)
       if (!res.ok) throw new Error('Erro ao carregar leads')
@@ -64,11 +66,11 @@ export default function LeadsPage() {
     } finally {
       setLoading(false)
     }
-  }, [debouncedSearch, stageFilter, pipelineFilter, personFilter])
+  }, [debouncedSearch, stageFilter, pipelineFilter, personFilter, campaignOnly])
 
   useEffect(() => { fetchLeads() }, [fetchLeads])
 
-  useEffect(() => { setPage(1) }, [debouncedSearch, stageFilter, pipelineFilter])
+  useEffect(() => { setPage(1) }, [debouncedSearch, stageFilter, pipelineFilter, campaignOnly])
 
   function getStageInfo(lead: Lead) {
     const stage = lead.pipeline_stages ?? stages.find(s => s.id === lead.stage_id)
@@ -146,6 +148,23 @@ export default function LeadsPage() {
               {pipelines.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           )}
+          {/* Só as leads que chegaram sozinhas pelas campanhas (Meta, landings,
+              parceiros) — Definições → Integrações */}
+          <button
+            type="button"
+            onClick={() => setCampaignOnly(v => !v)}
+            aria-pressed={campaignOnly}
+            className="btn"
+            style={{
+              display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
+              background: campaignOnly ? 'var(--gold)' : 'var(--surface)',
+              color: campaignOnly ? 'white' : 'var(--text)',
+              border: `1px solid ${campaignOnly ? 'var(--gold)' : 'var(--border)'}`,
+            }}
+          >
+            <Icon name="send" size={13} />
+            Leads da campanha
+          </button>
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center', marginBottom: 'var(--space-6)' }}>
           {[{ id: '', name: 'Todos' }, ...visibleStages].map(s => {
@@ -176,7 +195,7 @@ export default function LeadsPage() {
         <div>
         {!loading && leads.length === 0 ? (
           <div className="card" style={{ overflow: 'hidden' }}>
-            {debouncedSearch || stageFilter ? (
+            {debouncedSearch || stageFilter || campaignOnly ? (
               <EmptyState
                 illustration="search"
                 title="Nenhum resultado"
@@ -223,7 +242,12 @@ export default function LeadsPage() {
                           {lead.name.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase()}
                         </div>
                         <div>
-                          <div style={{ fontWeight: 600, color: 'var(--text)' }}>{lead.name}</div>
+                          <div style={{ fontWeight: 600, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            {lead.name}
+                            {lead.lead_webhook_id && (
+                              <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 'var(--radius-full)', background: '#3B82F61A', color: '#3B82F6', whiteSpace: 'nowrap' }}>Campanha</span>
+                            )}
+                          </div>
                           <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 1 }}>{lead.email ?? '—'}</div>
                         </div>
                       </div>
