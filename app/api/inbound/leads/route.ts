@@ -3,7 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { createNotification } from '@/lib/notifications'
 import { triggerAutomations } from '@/lib/automations/engine'
 import { normalizePhone } from '@/lib/whatsapp/utils'
-import { parseInboundLead, mapLeadSource, buildLeadNotes, isMetaTestLead } from '@/lib/inbound/parse-lead'
+import { parseInboundLead, mapLeadSource, buildLeadNotes, isMetaTestLead, matchRoutingRule, sanitizeRoutingRules } from '@/lib/inbound/parse-lead'
 
 // Entrada de leads de parceiros (formulários do Instagram, sites, Make,
 // Zapier…). Autenticação pela chave de uma ligação criada em
@@ -22,6 +22,7 @@ type Webhook = {
   assigned_to: string | null
   is_active: boolean
   lead_count: number
+  routing_rules: unknown
 }
 
 const CORS = {
@@ -62,7 +63,7 @@ async function findWebhook(key: string | null): Promise<Webhook | null> {
   const supabase = createServiceClient()
   const { data } = await supabase
     .from('lead_webhooks')
-    .select('id, agency_id, name, pipeline_id, stage_id, assigned_to, is_active, lead_count')
+    .select('id, agency_id, name, pipeline_id, stage_id, assigned_to, is_active, lead_count, routing_rules')
     .eq('token', key)
     .maybeSingle()
   return data && data.is_active ? (data as Webhook) : null
@@ -123,14 +124,33 @@ export async function POST(request: Request) {
   const name = lead.name ?? lead.email ?? (lead.phone as string)
   const notes = buildLeadNotes(lead, webhook.name)
 
-  // Fase de destino: a escolhida na ligação, ou a 1ª da pipeline escolhida,
-  // ou a 1ª pipeline da agência (resolvida aqui para a verificação de duplicados)
-  let stageId = webhook.stage_id
-  let pipelineId = webhook.pipeline_id
-  if (stageId) {
-    const { data: stage } = await supabase.from('pipeline_stages').select('pipeline_id').eq('id', stageId).maybeSingle()
-    if (stage) pipelineId = stage.pipeline_id
-    else stageId = null
+  // Destino: a 1ª regra de encaminhamento que bate (ex.: interesse contém
+  // "comprar" → pipeline Comprador), senão o da ligação. A pipeline resolvida
+  // aqui é também a usada na verificação de duplicados.
+  const rule = matchRoutingRule(body, sanitizeRoutingRules(webhook.routing_rules))
+  let pipelineId: string | null = null
+  let stageId: string | null = null
+  if (rule) {
+    // A regra guarda ids soltos (jsonb): confirmar que ainda existem e são da agência
+    const { data: pipeline } = await supabase.from('pipelines').select('id').eq('id', rule.pipeline_id).eq('agency_id', agencyId).maybeSingle()
+    if (pipeline) {
+      pipelineId = pipeline.id
+      if (rule.stage_id) {
+        const { data: stage } = await supabase.from('pipeline_stages').select('id').eq('id', rule.stage_id).eq('pipeline_id', pipeline.id).maybeSingle()
+        stageId = stage?.id ?? null
+      }
+    }
+  }
+  if (!pipelineId) {
+    // Fase de destino: a escolhida na ligação, ou a 1ª da pipeline escolhida,
+    // ou a 1ª pipeline da agência
+    stageId = webhook.stage_id
+    pipelineId = webhook.pipeline_id
+    if (stageId) {
+      const { data: stage } = await supabase.from('pipeline_stages').select('pipeline_id').eq('id', stageId).maybeSingle()
+      if (stage) pipelineId = stage.pipeline_id
+      else stageId = null
+    }
   }
   if (!pipelineId) {
     const { data: first } = await supabase.from('pipelines').select('id').eq('agency_id', agencyId).order('position').limit(1).maybeSingle()
@@ -187,7 +207,7 @@ export async function POST(request: Request) {
           link: `/leads/${existing.id}`,
         }, supabase)
       }
-      return json({ success: true, duplicate: true, lead_id: existing.id })
+      return json({ success: true, duplicate: true, lead_id: existing.id, pipeline_id: pipelineId, routed_by_rule: !!rule })
     }
   }
 
@@ -238,5 +258,5 @@ export async function POST(request: Request) {
     }, supabase).catch(err => console.error('[inbound-leads] automations', err))
   }
 
-  return json({ success: true, lead_id: inserted.id }, 201)
+  return json({ success: true, lead_id: inserted.id, pipeline_id: inserted.pipeline_id, routed_by_rule: !!rule }, 201)
 }

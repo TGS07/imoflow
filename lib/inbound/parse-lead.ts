@@ -171,3 +171,55 @@ export function buildLeadNotes(lead: InboundLead, connectionName: string): strin
   for (const [k, v] of lead.extras) lines.push(`${k}: ${v}`)
   return lines.join('\n').slice(0, 4000)
 }
+
+// ── Encaminhamento automático ────────────────────────────────────────────────
+// Cada ligação pode ter regras: «se o campo X contém Y → pipeline/fase Z».
+// Ex.: interesse contém "comprar" → pipeline Comprador, fase Leads.
+// Ganha a primeira regra que bate; sem nenhuma, usa o destino da ligação.
+
+export type LeadRoutingRule = {
+  field: string        // nome da coluna/campo (vazio = qualquer campo)
+  contains: string     // texto que a resposta tem de conter
+  pipeline_id: string
+  stage_id: string | null
+}
+
+export const MAX_ROUTING_RULES = 20
+
+// Valida/limpa o que vem da UI ou da base (jsonb livre)
+export function sanitizeRoutingRules(input: unknown): LeadRoutingRule[] {
+  if (!Array.isArray(input)) return []
+  const out: LeadRoutingRule[] = []
+  for (const r of input) {
+    if (!r || typeof r !== 'object') continue
+    const o = r as Record<string, unknown>
+    const field = typeof o.field === 'string' ? o.field.trim().slice(0, 60) : ''
+    const contains = typeof o.contains === 'string' ? o.contains.trim().slice(0, 100) : ''
+    const pipeline_id = typeof o.pipeline_id === 'string' ? o.pipeline_id : ''
+    const stage_id = typeof o.stage_id === 'string' && o.stage_id ? o.stage_id : null
+    if (!contains || !normalizeKey(contains) || !pipeline_id) continue
+    out.push({ field, contains, pipeline_id, stage_id })
+    if (out.length >= MAX_ROUTING_RULES) break
+  }
+  return out
+}
+
+// "Vender para comprar" / "vender_para_comprar" / "Comprador" → comparáveis
+// sem acentos nem maiúsculas.
+export function matchRoutingRule(raw: Record<string, unknown>, rules: LeadRoutingRule[]): LeadRoutingRule | null {
+  if (!rules.length) return null
+  const entries: [string, string][] = []
+  for (const [k, v] of Object.entries(flatten(raw))) {
+    const text = toText(v, 3000)
+    if (text) entries.push([normalizeKey(k), normalizeKey(text)])
+  }
+  for (const rule of rules) {
+    const needle = normalizeKey(rule.contains)
+    const field = normalizeKey(rule.field)
+    if (!needle) continue
+    // "perfil" apanha "perfil", "perfil_compra"…; vazio procura em todos os campos
+    const hit = entries.some(([k, v]) => (!field || k === field || k.includes(field)) && v.includes(needle))
+    if (hit) return rule
+  }
+  return null
+}
