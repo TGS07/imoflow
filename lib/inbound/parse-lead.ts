@@ -175,7 +175,8 @@ export function buildLeadNotes(lead: InboundLead, connectionName: string): strin
 // ── Encaminhamento automático ────────────────────────────────────────────────
 // Cada ligação pode ter regras: «se o campo X contém Y → pipeline/fase Z».
 // Ex.: interesse contém "comprar" → pipeline Comprador, fase Leads.
-// Ganha a primeira regra que bate; sem nenhuma, usa o destino da ligação.
+// Aplicam-se todas as que batem (uma lead por pipeline); sem nenhuma, usa o
+// destino da ligação.
 
 export type LeadRoutingRule = {
   field: string        // nome da coluna/campo (vazio = qualquer campo)
@@ -204,22 +205,25 @@ export function sanitizeRoutingRules(input: unknown): LeadRoutingRule[] {
   return out
 }
 
-// "Vender para comprar" / "vender_para_comprar" / "Comprador" → comparáveis
-// sem acentos nem maiúsculas.
-export function matchRoutingRule(raw: Record<string, unknown>, rules: LeadRoutingRule[]): LeadRoutingRule | null {
-  if (!rules.length) return null
+// Todas as regras que batem, uma por pipeline (a 1ª regra de cada pipeline
+// decide a fase). Ex.: "vender_para_comprar" bate em «vender» e em «comprar»
+// → a lead entra nas duas pipelines (Vendedor e Comprador).
+// Comparação sem acentos nem maiúsculas ("Vender para comprar" = "vender_para_comprar").
+export function matchRoutingRules(raw: Record<string, unknown>, rules: LeadRoutingRule[]): LeadRoutingRule[] {
+  if (!rules.length) return []
   const entries: [string, string][] = []
   for (const [k, v] of Object.entries(flatten(raw))) {
     const text = toText(v, 3000)
     if (text) entries.push([normalizeKey(k), normalizeKey(text)])
   }
+  const out: LeadRoutingRule[] = []
   for (const rule of rules) {
     const needle = normalizeKey(rule.contains)
     const field = normalizeKey(rule.field)
-    if (!needle) continue
+    if (!needle || out.some(r => r.pipeline_id === rule.pipeline_id)) continue
     // "perfil" apanha "perfil", "perfil_compra"…; vazio procura em todos os campos
     const hit = entries.some(([k, v]) => (!field || k === field || k.includes(field)) && v.includes(needle))
-    if (hit) return rule
+    if (hit) out.push(rule)
   }
-  return null
+  return out
 }

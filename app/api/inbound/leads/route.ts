@@ -3,7 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { createNotification } from '@/lib/notifications'
 import { triggerAutomations } from '@/lib/automations/engine'
 import { normalizePhone } from '@/lib/whatsapp/utils'
-import { parseInboundLead, mapLeadSource, buildLeadNotes, isMetaTestLead, matchRoutingRule, sanitizeRoutingRules } from '@/lib/inbound/parse-lead'
+import { parseInboundLead, mapLeadSource, buildLeadNotes, isMetaTestLead, matchRoutingRules, sanitizeRoutingRules } from '@/lib/inbound/parse-lead'
 
 // Entrada de leads de parceiros (formulários do Instagram, sites, Make,
 // Zapier…). Autenticação pela chave de uma ligação criada em
@@ -124,41 +124,45 @@ export async function POST(request: Request) {
   const name = lead.name ?? lead.email ?? (lead.phone as string)
   const notes = buildLeadNotes(lead, webhook.name)
 
-  // Destino: a 1ª regra de encaminhamento que bate (ex.: interesse contém
-  // "comprar" → pipeline Comprador), senão o da ligação. A pipeline resolvida
-  // aqui é também a usada na verificação de duplicados.
-  const rule = matchRoutingRule(body, sanitizeRoutingRules(webhook.routing_rules))
-  let pipelineId: string | null = null
-  let stageId: string | null = null
-  if (rule) {
+  // Destinos: todas as regras de encaminhamento que batem (ex.: interesse
+  // contém "comprar" → Comprador; "vender_para_comprar" → Vendedor e
+  // Comprador), senão o da ligação. Cada pipeline resolvida tem a sua
+  // verificação de duplicados.
+  const rules = matchRoutingRules(body, sanitizeRoutingRules(webhook.routing_rules))
+  const destinations: { pipelineId: string | null; stageId: string | null }[] = []
+  for (const rule of rules) {
     // A regra guarda ids soltos (jsonb): confirmar que ainda existem e são da agência
     const { data: pipeline } = await supabase.from('pipelines').select('id').eq('id', rule.pipeline_id).eq('agency_id', agencyId).maybeSingle()
-    if (pipeline) {
-      pipelineId = pipeline.id
-      if (rule.stage_id) {
-        const { data: stage } = await supabase.from('pipeline_stages').select('id').eq('id', rule.stage_id).eq('pipeline_id', pipeline.id).maybeSingle()
-        stageId = stage?.id ?? null
-      }
+    if (!pipeline) continue
+    let stageId: string | null = null
+    if (rule.stage_id) {
+      const { data: stage } = await supabase.from('pipeline_stages').select('id').eq('id', rule.stage_id).eq('pipeline_id', pipeline.id).maybeSingle()
+      stageId = stage?.id ?? null
     }
+    destinations.push({ pipelineId: pipeline.id, stageId })
   }
-  if (!pipelineId) {
+  const routedByRule = destinations.length > 0
+  if (!routedByRule) {
     // Fase de destino: a escolhida na ligação, ou a 1ª da pipeline escolhida,
     // ou a 1ª pipeline da agência
-    stageId = webhook.stage_id
-    pipelineId = webhook.pipeline_id
+    let stageId = webhook.stage_id
+    let pipelineId = webhook.pipeline_id
     if (stageId) {
       const { data: stage } = await supabase.from('pipeline_stages').select('pipeline_id').eq('id', stageId).maybeSingle()
       if (stage) pipelineId = stage.pipeline_id
       else stageId = null
     }
+    if (!pipelineId) {
+      const { data: first } = await supabase.from('pipelines').select('id').eq('agency_id', agencyId).order('position').limit(1).maybeSingle()
+      pipelineId = first?.id ?? null
+    }
+    destinations.push({ pipelineId, stageId })
   }
-  if (!pipelineId) {
-    const { data: first } = await supabase.from('pipelines').select('id').eq('agency_id', agencyId).order('position').limit(1).maybeSingle()
-    pipelineId = first?.id ?? null
-  }
-  if (!stageId && pipelineId) {
-    const { data: first } = await supabase.from('pipeline_stages').select('id').eq('pipeline_id', pipelineId).order('position').limit(1).maybeSingle()
-    stageId = first?.id ?? null
+  for (const d of destinations) {
+    if (!d.stageId && d.pipelineId) {
+      const { data: first } = await supabase.from('pipeline_stages').select('id').eq('pipeline_id', d.pipelineId).order('position').limit(1).maybeSingle()
+      d.stageId = first?.id ?? null
+    }
   }
 
   // Contacto já existe? (mesmo email, ou mesmo número pelos últimos 9 dígitos)
@@ -180,83 +184,107 @@ export async function POST(request: Request) {
   const assignedTo = webhook.assigned_to ?? person?.assigned_to ?? null
   const notifyUserId = assignedTo ?? admin?.id ?? null
 
-  // Já está nesta pipeline num negócio ativo → não duplicar o card: regista
-  // o novo pedido no historial do contacto.
-  if (person && pipelineId) {
-    const { data: existing } = await supabase
-      .from('leads')
-      .select('id, pipeline_stages!inner(is_won, is_lost)')
-      .eq('person_id', person.id)
-      .eq('pipeline_id', pipelineId)
-      .eq('pipeline_stages.is_won', false)
-      .eq('pipeline_stages.is_lost', false)
-      .limit(1)
-      .maybeSingle()
-    if (existing) {
-      await supabase.from('contact_interactions').insert({
-        agency_id: agencyId, person_id: person.id, user_id: null, type: 'nota',
-        note: `Novo pedido recebido. ${notes}`.slice(0, 4000),
-      })
-      await supabase.from('people').update({ last_interaction_at: new Date().toISOString() }).eq('id', person.id)
-      await supabase.from('lead_webhooks').update({ last_used_at: new Date().toISOString() }).eq('id', webhook.id)
-      if (notifyUserId) {
-        await createNotification({
-          userId: notifyUserId, agencyId, type: 'new_lead',
-          title: `Novo pedido de ${name}`,
-          body: `${name} voltou a pedir contacto (via ${webhook.name}). Já está na pipeline.`,
-          link: `/leads/${existing.id}`,
-        }, supabase)
+  type Result = { lead_id: string; pipeline_id: string | null; duplicate: boolean }
+  const results: Result[] = []
+  let personId = person?.id ?? null
+  let notedDuplicate = false
+
+  for (const { pipelineId, stageId } of destinations) {
+    // Já está nesta pipeline num negócio ativo → não duplicar o card: regista
+    // o novo pedido no historial do contacto (uma vez só).
+    if (personId && pipelineId) {
+      const { data: existing } = await supabase
+        .from('leads')
+        .select('id, pipeline_stages!inner(is_won, is_lost)')
+        .eq('person_id', personId)
+        .eq('pipeline_id', pipelineId)
+        .eq('pipeline_stages.is_won', false)
+        .eq('pipeline_stages.is_lost', false)
+        .limit(1)
+        .maybeSingle()
+      if (existing) {
+        if (!notedDuplicate) {
+          notedDuplicate = true
+          await supabase.from('contact_interactions').insert({
+            agency_id: agencyId, person_id: personId, user_id: null, type: 'nota',
+            note: `Novo pedido recebido. ${notes}`.slice(0, 4000),
+          })
+          await supabase.from('people').update({ last_interaction_at: new Date().toISOString() }).eq('id', personId)
+          if (notifyUserId) {
+            await createNotification({
+              userId: notifyUserId, agencyId, type: 'new_lead',
+              title: `Novo pedido de ${name}`,
+              body: `${name} voltou a pedir contacto (via ${webhook.name}). Já está na pipeline.`,
+              link: `/leads/${existing.id}`,
+            }, supabase)
+          }
+        }
+        results.push({ lead_id: existing.id, pipeline_id: pipelineId, duplicate: true })
+        continue
       }
-      return json({ success: true, duplicate: true, lead_id: existing.id, pipeline_id: pipelineId, routed_by_rule: !!rule })
+    }
+
+    const { data: inserted, error } = await supabase
+      .from('leads')
+      .insert({
+        agency_id: agencyId,
+        person_id: personId, // sem contacto, o trigger leads_ensure_contact cria um
+        pipeline_id: pipelineId,
+        stage_id: stageId,
+        assigned_to: assignedTo,
+        name,
+        email: lead.email,
+        phone,
+        source: mapLeadSource(lead.source),
+        zone: lead.zone,
+        typology: lead.typology,
+        budget: lead.budget,
+        notes,
+      })
+      .select('id, pipeline_id, person_id')
+      .single()
+
+    if (error || !inserted) {
+      console.error('[inbound-leads] insert failed', { webhook: webhook.id, error: error?.message })
+      if (results.length === 0) return json({ success: false, error: 'Erro ao guardar a lead. Tente novamente.' }, 500)
+      continue
+    }
+    // A 2.ª pipeline usa o contacto criado/encontrado na 1.ª (não duplicar contacto)
+    personId = inserted.person_id ?? personId
+    results.push({ lead_id: inserted.id, pipeline_id: inserted.pipeline_id, duplicate: false })
+
+    if (notifyUserId) {
+      await createNotification({
+        userId: notifyUserId, agencyId, type: 'new_lead',
+        title: `Nova lead: ${name}`,
+        body: `Chegou via ${webhook.name}.${phone ? ` Telefone: ${lead.phone}` : ''}`,
+        link: `/leads/${inserted.id}`,
+      }, supabase)
+
+      await triggerAutomations({
+        type: 'lead_created',
+        leadId: inserted.id,
+        userId: notifyUserId,
+        agencyId,
+        meta: { pipelineId: inserted.pipeline_id ?? undefined },
+      }, supabase).catch(err => console.error('[inbound-leads] automations', err))
     }
   }
 
-  const { data: inserted, error } = await supabase
-    .from('leads')
-    .insert({
-      agency_id: agencyId,
-      person_id: person?.id ?? null, // sem contacto, o trigger leads_ensure_contact cria um
-      pipeline_id: pipelineId,
-      stage_id: stageId,
-      assigned_to: assignedTo,
-      name,
-      email: lead.email,
-      phone,
-      source: mapLeadSource(lead.source),
-      zone: lead.zone,
-      typology: lead.typology,
-      budget: lead.budget,
-      notes,
-    })
-    .select('id, pipeline_id')
-    .single()
-
-  if (error || !inserted) {
-    console.error('[inbound-leads] insert failed', { webhook: webhook.id, error: error?.message })
-    return json({ success: false, error: 'Erro ao guardar a lead. Tente novamente.' }, 500)
-  }
-
+  const created = results.filter(r => !r.duplicate).length
   await supabase
     .from('lead_webhooks')
-    .update({ lead_count: webhook.lead_count + 1, last_used_at: new Date().toISOString() })
+    .update({ lead_count: webhook.lead_count + created, last_used_at: new Date().toISOString() })
     .eq('id', webhook.id)
 
-  if (notifyUserId) {
-    await createNotification({
-      userId: notifyUserId, agencyId, type: 'new_lead',
-      title: `Nova lead: ${name}`,
-      body: `Chegou via ${webhook.name}.${phone ? ` Telefone: ${lead.phone}` : ''}`,
-      link: `/leads/${inserted.id}`,
-    }, supabase)
-
-    await triggerAutomations({
-      type: 'lead_created',
-      leadId: inserted.id,
-      userId: notifyUserId,
-      agencyId,
-      meta: { pipelineId: inserted.pipeline_id ?? undefined },
-    }, supabase).catch(err => console.error('[inbound-leads] automations', err))
-  }
-
-  return json({ success: true, lead_id: inserted.id, pipeline_id: inserted.pipeline_id, routed_by_rule: !!rule }, 201)
+  // lead_id/pipeline_id/duplicate do 1.º destino (compatível com a resposta antiga)
+  const first = results[0]
+  return json({
+    success: true,
+    ...(created === 0 ? { duplicate: true } : {}),
+    lead_id: first.lead_id,
+    pipeline_id: first.pipeline_id,
+    routed_by_rule: routedByRule,
+    leads: results,
+  }, created > 0 ? 201 : 200)
 }

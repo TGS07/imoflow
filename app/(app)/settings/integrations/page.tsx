@@ -291,7 +291,7 @@ export default function IntegrationsPage() {
                   <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>Encaminhamento automático</div>
                   <p style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.6, margin: '0 0 10px' }}>
                     Envia cada lead para uma pipeline conforme a resposta do formulário. Ex.: se <strong>interesse</strong> contém <strong>comprar</strong> → pipeline Comprador, fase Leads.
-                    Vale a primeira regra que bater (de cima para baixo); se nenhuma bater, a lead vai para a pipeline e fase acima.
+                    Aplicam-se todas as regras que baterem: se a resposta bater em duas pipelines (ex.: «vender para comprar»), a lead entra nas duas. Se nenhuma bater, vai para a pipeline e fase acima.
                     Deixa o campo vazio para procurar em todas as respostas. Maiúsculas e acentos não contam.
                   </p>
                   {rules.length > 0 && (

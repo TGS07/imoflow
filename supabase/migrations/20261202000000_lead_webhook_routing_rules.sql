@@ -1,6 +1,6 @@
 -- Encaminhamento automático por ligação: regras «se o campo X contém Y →
 -- pipeline/fase Z» (ex.: interesse contém "comprar" → pipeline Comprador,
--- fase Leads). Ganha a primeira regra que bate; sem nenhuma, a lead vai para
+-- fase Leads). Aplicam-se todas as que batem (uma lead por pipeline); sem nenhuma, a lead vai para
 -- a pipeline/fase da própria ligação. Só aditivo: coluna nova com valor por
 -- defeito, as ligações existentes continuam a funcionar igual.
 --
