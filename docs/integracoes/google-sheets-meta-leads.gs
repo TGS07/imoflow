@@ -3,6 +3,8 @@
  *
  * Serve para a folha que o Meta (Facebook/Instagram Lead Ads) preenche
  * sozinho. Cada linha nova é enviada para a pipeline configurada na ligação
+ * (ou, com regras de encaminhamento, para a pipeline Comprador/Vendedor
+ * conforme a resposta "interesse"/"perfil")
  * (ImoFlow → Definições → Integrações). Não é preciso importar nada.
  *
  * Instalação (uma vez, por quem tem acesso de edição à folha):

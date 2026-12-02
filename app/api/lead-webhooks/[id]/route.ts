@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { generateWebhookToken } from '@/lib/inbound/token'
+import { sanitizeRoutingRules, MAX_ROUTING_RULES } from '@/lib/inbound/parse-lead'
 
 async function adminProfile() {
   const supabase = await createClient()
@@ -27,6 +28,30 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (k in body) update[k] = typeof body[k] === 'string' && body[k] ? body[k] : null
   }
   if (body.regenerate_token === true) update.token = generateWebhookToken()
+  if ('routing_rules' in body) {
+    if (!Array.isArray(body.routing_rules) || body.routing_rules.length > MAX_ROUTING_RULES) {
+      return NextResponse.json({ error: `Máximo de ${MAX_ROUTING_RULES} regras por ligação.` }, { status: 400 })
+    }
+    const rules = sanitizeRoutingRules(body.routing_rules)
+    if (rules.length !== body.routing_rules.length) {
+      return NextResponse.json({ error: 'Cada regra precisa de um texto a procurar e de uma pipeline.' }, { status: 400 })
+    }
+    // Pipelines/fases têm de ser da agência (e a fase da pipeline escolhida)
+    const pipelineIds = [...new Set(rules.map(r => r.pipeline_id))]
+    const stageIds = [...new Set(rules.map(r => r.stage_id).filter((s): s is string => !!s))]
+    if (pipelineIds.length) {
+      const { data: pipes } = await supabase.from('pipelines').select('id').eq('agency_id', profile.agency_id).in('id', pipelineIds)
+      if ((pipes ?? []).length !== pipelineIds.length) return NextResponse.json({ error: 'Pipeline inválida numa das regras.' }, { status: 400 })
+    }
+    if (stageIds.length) {
+      const { data: stages } = await supabase.from('pipeline_stages').select('id, pipeline_id').in('id', stageIds)
+      const stageMap = new Map((stages ?? []).map(s => [s.id, s.pipeline_id]))
+      if (rules.some(r => r.stage_id && stageMap.get(r.stage_id) !== r.pipeline_id)) {
+        return NextResponse.json({ error: 'Fase inválida numa das regras.' }, { status: 400 })
+      }
+    }
+    update.routing_rules = rules
+  }
   if (Object.keys(update).length === 0) return NextResponse.json({ error: 'Nada a atualizar' }, { status: 400 })
 
   const { data, error: dbError } = await supabase

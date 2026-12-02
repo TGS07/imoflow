@@ -12,12 +12,16 @@ type Webhook = {
   lead_count: number
   last_used_at: string | null
   created_at: string
+  routing_rules?: RoutingRule[] | null
   pipelines?: { name: string } | null
   pipeline_stages?: { name: string } | null
   users?: { name: string } | null
 }
 
 type Option = { id: string; name: string }
+type RoutingRule = { field: string; contains: string; pipeline_id: string; stage_id: string | null }
+
+const EMPTY_RULE = { field: '', contains: '', pipeline_id: '', stage_id: '' }
 
 const EXAMPLE_BODY = `{
   "name": "Maria Silva",
@@ -42,6 +46,7 @@ export default function IntegrationsPage() {
   const [revealed, setRevealed] = useState<Set<string>>(new Set())
   const [copied, setCopied] = useState<string | null>(null)
   const [testResult, setTestResult] = useState<Record<string, string>>({})
+  const [ruleDraft, setRuleDraft] = useState<Record<string, typeof EMPTY_RULE>>({})
   // Origem do site (vazia no render do servidor, sem mismatch na hidratação)
   const origin = useSyncExternalStore(() => () => {}, () => window.location.origin, () => '')
 
@@ -68,7 +73,12 @@ export default function IntegrationsPage() {
       .catch(() => {})
   }, [stagesByPipeline])
 
-  useEffect(() => { webhooks.forEach(w => w.pipeline_id && loadStages(w.pipeline_id)) }, [webhooks, loadStages])
+  useEffect(() => {
+    webhooks.forEach(w => {
+      if (w.pipeline_id) loadStages(w.pipeline_id)
+      ;(w.routing_rules ?? []).forEach(r => loadStages(r.pipeline_id))
+    })
+  }, [webhooks, loadStages])
 
   async function create(e: React.FormEvent) {
     e.preventDefault()
@@ -98,6 +108,27 @@ export default function IntegrationsPage() {
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { alert(data.error ?? 'Erro ao guardar.'); return }
     setWebhooks(prev => prev.map(w => w.id === id ? data : w))
+  }
+
+  // Regras de encaminhamento: a lista inteira é gravada de cada vez
+  async function addRule(w: Webhook) {
+    const d = ruleDraft[w.id] ?? EMPTY_RULE
+    if (!d.contains.trim() || !d.pipeline_id) return
+    const rules: RoutingRule[] = [...(w.routing_rules ?? []), { field: d.field.trim(), contains: d.contains.trim(), pipeline_id: d.pipeline_id, stage_id: d.stage_id || null }]
+    await patch(w.id, { routing_rules: rules })
+    setRuleDraft(prev => ({ ...prev, [w.id]: EMPTY_RULE }))
+  }
+
+  function removeRule(w: Webhook, index: number) {
+    patch(w.id, { routing_rules: (w.routing_rules ?? []).filter((_, i) => i !== index) })
+  }
+
+  function moveRule(w: Webhook, index: number, dir: -1 | 1) {
+    const rules = [...(w.routing_rules ?? [])]
+    const j = index + dir
+    if (j < 0 || j >= rules.length) return
+    ;[rules[index], rules[j]] = [rules[j], rules[index]]
+    patch(w.id, { routing_rules: rules })
   }
 
   async function remove(w: Webhook) {
@@ -199,6 +230,10 @@ export default function IntegrationsPage() {
           {webhooks.map(w => {
             const shown = revealed.has(w.id)
             const stages = (w.pipeline_id ? stagesByPipeline[w.pipeline_id] ?? [] : []).filter(s => !s.is_lost)
+            const rules = w.routing_rules ?? []
+            const draft = ruleDraft[w.id] ?? EMPTY_RULE
+            const setDraft = (d: Partial<typeof EMPTY_RULE>) => setRuleDraft(prev => ({ ...prev, [w.id]: { ...(prev[w.id] ?? EMPTY_RULE), ...d } }))
+            const draftStages = (draft.pipeline_id ? stagesByPipeline[draft.pipeline_id] ?? [] : []).filter(s => !s.is_lost)
             return (
               <div key={w.id} className="card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14, opacity: w.is_active ? 1 : 0.7 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -249,6 +284,59 @@ export default function IntegrationsPage() {
                       <option value="">Sem responsável (avisa o admin)</option>
                       {members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
                     </select>
+                  </div>
+                </div>
+
+                <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+                  <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>Encaminhamento automático</div>
+                  <p style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.6, margin: '0 0 10px' }}>
+                    Envia cada lead para uma pipeline conforme a resposta do formulário. Ex.: se <strong>interesse</strong> contém <strong>comprar</strong> → pipeline Comprador, fase Leads.
+                    Aplicam-se todas as regras que baterem: se a resposta bater em duas pipelines (ex.: «vender para comprar»), a lead entra nas duas. Se nenhuma bater, vai para a pipeline e fase acima.
+                    Deixa o campo vazio para procurar em todas as respostas. Maiúsculas e acentos não contam.
+                  </p>
+                  {rules.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
+                      {rules.map((r, i) => {
+                        const pName = pipelines.find(p => p.id === r.pipeline_id)?.name ?? 'Pipeline removida'
+                        const sName = r.stage_id ? (stagesByPipeline[r.pipeline_id] ?? []).find(s => s.id === r.stage_id)?.name ?? 'fase removida' : 'primeira fase'
+                        return (
+                          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '6px 10px', flexWrap: 'wrap' }}>
+                            <span style={{ color: 'var(--muted)', fontSize: 12 }}>{i + 1}.</span>
+                            <span>Se <strong>{r.field || 'qualquer campo'}</strong> contém <strong>«{r.contains}»</strong> → <strong>{pName}</strong> · {sName}</span>
+                            <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+                              <button type="button" className="btn btn-ghost btn-sm" disabled={i === 0} onClick={() => moveRule(w, i, -1)} aria-label="Subir regra">↑</button>
+                              <button type="button" className="btn btn-ghost btn-sm" disabled={i === rules.length - 1} onClick={() => moveRule(w, i, 1)} aria-label="Descer regra">↓</button>
+                              <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeRule(w, i)}>Remover</button>
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, alignItems: 'end' }}>
+                    <div>
+                      <span style={label}>Campo</span>
+                      <input className="input" placeholder="Ex: interesse" value={draft.field} onChange={e => setDraft({ field: e.target.value })} />
+                    </div>
+                    <div>
+                      <span style={label}>Contém</span>
+                      <input className="input" placeholder="Ex: comprar" value={draft.contains} onChange={e => setDraft({ contains: e.target.value })} />
+                    </div>
+                    <div>
+                      <span style={label}>Pipeline</span>
+                      <select className="input" value={draft.pipeline_id} onChange={e => { loadStages(e.target.value); setDraft({ pipeline_id: e.target.value, stage_id: '' }) }}>
+                        <option value="">Escolher…</option>
+                        {pipelines.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <span style={label}>Fase</span>
+                      <select className="input" value={draft.stage_id} disabled={!draft.pipeline_id} onChange={e => setDraft({ stage_id: e.target.value })}>
+                        <option value="">Primeira fase</option>
+                        {draftStages.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
+                    </div>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={!draft.contains.trim() || !draft.pipeline_id} onClick={() => addRule(w)}>+ Adicionar regra</button>
                   </div>
                 </div>
 
