@@ -98,9 +98,20 @@ export function parseInboundLead(raw: Record<string, unknown>): InboundLead {
   const budgetText = pick('budget', 50)
   const budgetNum = budgetText ? Number(budgetText.replace(/[^\d.,]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) : NaN
 
+  // Colunas compostas dos formulários (ex.: "telemovel_whatsapp", "nome_completo_cliente")
+  function pickLike(re: RegExp, max: number): string | null {
+    for (const [k, v] of byKey) {
+      if (used.has(k) || !re.test(k)) continue
+      const text = toText(v, max)
+      if (text) { used.add(k); return text }
+    }
+    return null
+  }
+  if (!name) name = pickLike(/(^|_)(nome|name)(_|$)/, 200)
+
   const lead: InboundLead = {
     name,
-    phone: pick('phone', 50),
+    phone: pick('phone', 50) ?? pickLike(/(telemovel|telefone|phone|whatsapp|celular|mobile)/, 50),
     email: pick('email', 200)?.toLowerCase() ?? null,
     message: pick('message', 3000),
     source: pick('source', 100),
@@ -127,9 +138,16 @@ export function parseInboundLead(raw: Record<string, unknown>): InboundLead {
     if (used.has(k) || IGNORE.has(k)) continue
     if (ALL_ALIASES.has(k) && picked.has(String(toText(v, 300)).toLowerCase())) continue
     const text = toText(v, 300)
-    if (text && lead.extras.length < 15) lead.extras.push([k.replace(/_/g, ' '), text])
+    // Respostas de escolha do Meta vêm como "vender_para_comprar" / "350k_600k"
+    const pretty = text && /^[\p{L}\d]+(_[\p{L}\d]+)+$/u.test(text) ? text.replace(/_/g, ' ') : text
+    if (pretty && lead.extras.length < 15) lead.extras.push([k.replace(/_/g, ' '), pretty])
   }
   return lead
+}
+
+// Leads de teste do Meta ("<test lead: dummy data for …>") não entram no CRM
+export function isMetaTestLead(raw: Record<string, unknown>): boolean {
+  return Object.values(flatten(raw)).some(v => typeof v === 'string' && v.includes('<test lead'))
 }
 
 // Origem livre → valores conhecidos do CRM (o texto original fica nas notas)

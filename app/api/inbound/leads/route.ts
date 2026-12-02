@@ -3,7 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { createNotification } from '@/lib/notifications'
 import { triggerAutomations } from '@/lib/automations/engine'
 import { normalizePhone } from '@/lib/whatsapp/utils'
-import { parseInboundLead, mapLeadSource, buildLeadNotes } from '@/lib/inbound/parse-lead'
+import { parseInboundLead, mapLeadSource, buildLeadNotes, isMetaTestLead } from '@/lib/inbound/parse-lead'
 
 // Entrada de leads de parceiros (formulários do Instagram, sites, Make,
 // Zapier…). Autenticação pela chave de uma ligação criada em
@@ -107,6 +107,8 @@ export async function POST(request: Request) {
 
   const body = await readBody(request)
   if (!body) return json({ success: false, error: 'Corpo inválido. Envie JSON ou um formulário.' }, 400)
+
+  if (isMetaTestLead(body)) return json({ success: true, skipped: 'test_lead' })
 
   const lead = parseInboundLead(body)
   if (!lead.phone && !lead.email) {
