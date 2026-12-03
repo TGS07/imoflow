@@ -3,24 +3,30 @@
  *
  * Serve para a folha que o Meta (Facebook/Instagram Lead Ads) preenche
  * sozinho. Cada linha nova é enviada para a pipeline configurada na ligação
- * (ou, com regras de encaminhamento, para a pipeline Comprador/Vendedor
- * conforme a resposta "interesse"/"perfil")
  * (ImoFlow → Definições → Integrações). Não é preciso importar nada.
+ *
+ * Dividir por várias contas: pôr uma chave por conta em CHAVES. As leads
+ * vão à vez (1.ª para a 1.ª chave, 2.ª para a 2.ª, 3.ª outra vez para a
+ * 1.ª…). Com uma só chave vai tudo para essa conta.
  *
  * Instalação (uma vez, por quem tem acesso de edição à folha):
  *   1. Na folha: Extensões → Apps Script
- *   2. Apagar o que lá estiver, colar este ficheiro e preencher CHAVE em baixo
+ *   2. Apagar o que lá estiver, colar este ficheiro e preencher CHAVES em baixo
  *   3. Guardar, escolher a função "instalar" no menu de cima e carregar ▶ Executar
  *   4. Autorizar o acesso quando o Google pedir
  *
  * A partir daí corre sozinho a cada minuto. As linhas já enviadas ficam
- * memorizadas (pelo id da lead do Meta), por isso nunca são enviadas 2 vezes.
+ * memorizadas (pelo id da lead do Meta), por isso nunca são enviadas 2 vezes
+ * (também ao trocar o código por uma versão nova no mesmo projeto).
  * As leads de teste do Meta ("<test lead: dummy data…>") são ignoradas pelo CRM.
  * As leads que já estão na folha antes de instalar também são enviadas.
  */
 
 const ENDPOINT = 'https://imoflow.vercel.app/api/inbound/leads'
-const CHAVE = 'COLE_AQUI_A_CHAVE_DA_LIGACAO'
+const CHAVES = [
+  'COLE_AQUI_A_CHAVE_DA_CONTA_1',
+  // 'COLE_AQUI_A_CHAVE_DA_CONTA_2',
+]
 const MAX_POR_EXECUCAO = 40
 
 function instalar() {
@@ -36,6 +42,7 @@ function enviarLeads() {
   if (!lock.tryLock(5000)) return
   try {
     const props = PropertiesService.getScriptProperties()
+    let vez = Number(props.getProperty('proxima_conta') || 0) % CHAVES.length
     let enviadas = 0
 
     for (const folha of SpreadsheetApp.getActiveSpreadsheet().getSheets()) {
@@ -57,17 +64,19 @@ function enviarLeads() {
         const resp = UrlFetchApp.fetch(ENDPOINT, {
           method: 'post',
           contentType: 'application/json',
-          headers: { Authorization: 'Bearer ' + CHAVE },
+          headers: { Authorization: 'Bearer ' + CHAVES[vez] },
           payload: JSON.stringify(lead),
           muteHttpExceptions: true,
         })
         const codigo = resp.getResponseCode()
 
         if (codigo >= 200 && codigo < 300) {
-          props.setProperty('enviada_' + id, new Date().toISOString())
+          props.setProperty('enviada_' + id, 'conta ' + (vez + 1) + ' ' + new Date().toISOString())
+          vez = (vez + 1) % CHAVES.length
+          props.setProperty('proxima_conta', String(vez))
           enviadas++
         } else if (codigo === 401) {
-          console.error('Chave inválida ou ligação desativada no ImoFlow. Paro aqui.')
+          console.error('Chave n.º ' + (vez + 1) + ' inválida ou ligação desativada no ImoFlow. Paro aqui.')
           return
         } else if (codigo === 422) {
           // Sem telefone nem email válido: não adianta tentar outra vez
