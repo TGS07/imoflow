@@ -132,8 +132,10 @@ export function parseInboundLead(raw: Record<string, unknown>): InboundLead {
     'form_id', 'page_id', 'adgroup_id', 'ad_id', 'campaign_id',
     'adset_id', 'adset_name', 'is_organic', 'lead_status', 'inbox_url',
   ])
+  // Consentimento RGPD/termos: obrigatório no formulário, não interessa ao consultor
+  const isConsent = (k: string) => /consent|rgpd|gdpr|privacidade|privacy|termos|terms/.test(k)
   for (const [k, v] of byKey) {
-    if (used.has(k) || IGNORE.has(k)) continue
+    if (used.has(k) || IGNORE.has(k) || isConsent(k)) continue
     const text = toText(v, 300)
     if (text && lead.extras.length < 15) lead.extras.push([k, text])
   }
@@ -170,8 +172,6 @@ const SOURCE_LABELS: Record<string, string> = {
 const FIELD_LABELS: Record<string, string> = {
   faixa_orcamento: 'Faixa de orçamento',
   perfil_compra: 'Perfil de compra',
-  rgpd_consentimento: 'Consentimento RGPD',
-  consentimento: 'Consentimento RGPD',
 }
 
 // Palavras que chegam sem acentos dos formulários
@@ -224,18 +224,7 @@ export function buildLeadNotes(lead: InboundLead): string {
     lines.push(`Origem: ${label ? (generic ? label : `${label} (${lead.source})`) : fieldValue(lead.source)}`)
   }
   if (lead.campaign) lines.push(`Campanha: ${cleanCampaign(lead.campaign)}`)
-  // Consentimento sempre no fim
-  const isConsent = (k: string) => /consentimento|consent|rgpd|gdpr/.test(k)
-  const extras = [...lead.extras.filter(([k]) => !isConsent(k)), ...lead.extras.filter(([k]) => isConsent(k))]
-  for (const [k, v] of extras) {
-    if (isConsent(k)) {
-      const date = /^\d{4}-\d{2}-\d{2}T/.test(v) ? new Date(v) : null
-      const when = date && !isNaN(date.getTime()) ? date.toLocaleDateString('pt-PT', { timeZone: 'Europe/Lisbon' }) : null
-      lines.push(`Consentimento RGPD: ${when ? `Sim (${when})` : fieldValue(v)}`)
-    } else {
-      lines.push(`${fieldLabel(k)}: ${fieldValue(v)}`)
-    }
-  }
+  for (const [k, v] of lead.extras) lines.push(`${fieldLabel(k)}: ${fieldValue(v)}`)
   return lines.join('\n').trim().slice(0, 4000)
 }
 
