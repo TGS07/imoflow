@@ -1725,6 +1725,8 @@ textarea.input { resize: vertical; line-height: 1.6; }
 }
 .kanban-card[data-accent]:hover { border-color: var(--card-accent); }
 .kanban-card-accent-green { background: linear-gradient(to bottom, rgba(22,163,74,0.06), var(--card) 60%); }
+/* Lead que chegou de uma campanha (ligação «Parceiro Leads»): fundo azul suave */
+.kanban-card-campaign { background: color-mix(in srgb, #3B82F6 9%, var(--card)); }
 
 /* Próxima chamada chegou: o card pisca */
 @keyframes kcPulse {
