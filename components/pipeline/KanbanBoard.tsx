@@ -149,7 +149,7 @@ function LeadCard({ lead, isDragging, onOpenContact, cardFields, appearance, onD
         }}
         onMouseEnter={() => onHoverStart?.(lead)}
         onMouseLeave={() => onHoverEnd?.()}
-        className={`kanban-card${selected ? ' kanban-card-selected' : ''}${isDragging ? ' kanban-card-dragging' : ''}${callDue ? ' kanban-card-call-due' : ''}${accent?.green ? ' kanban-card-accent-green' : ''}`}
+        className={`kanban-card${selected ? ' kanban-card-selected' : ''}${isDragging ? ' kanban-card-dragging' : ''}${callDue ? ' kanban-card-call-due' : ''}${accent?.green ? ' kanban-card-accent-green' : ''}${lead.lead_webhook_id ? ' kanban-card-campaign' : ''}`}
         data-accent={accent ? '' : undefined}
         style={accent ? { '--card-accent': accent.color, '--card-accent-soft': `${accent.color}40` } as React.CSSProperties : undefined}
         title={lead.people?.temperature ? `Contacto ${temperatureMeta(lead.people.temperature)?.label.toLowerCase()}` : undefined}
