@@ -83,6 +83,9 @@ export async function POST(request: Request) {
   const file = formData.get('file')
   const entity_type = formData.get('entity_type')
   const entity_id = formData.get('entity_id')
+  // Opcional: arruma o documento num quadro (ex.: «cpcv:contrato»). Só imóveis.
+  const rawCategory = formData.get('category')
+  const category = typeof rawCategory === 'string' && rawCategory ? rawCategory : null
 
   if (!(file instanceof File)) {
     return NextResponse.json({ error: 'Nenhum ficheiro enviado' }, { status: 400 })
@@ -92,6 +95,9 @@ export async function POST(request: Request) {
   }
   if (typeof entity_id !== 'string' || !entity_id) {
     return NextResponse.json({ error: 'entity_id é obrigatório' }, { status: 400 })
+  }
+  if (category && (entity_type !== 'property' || !/^(cpcv|escritura):[a-z_]{1,40}$/.test(category))) {
+    return NextResponse.json({ error: 'Categoria inválida' }, { status: 400 })
   }
   if (file.size === 0) {
     return NextResponse.json({ error: 'Ficheiro vazio' }, { status: 400 })
@@ -133,6 +139,7 @@ export async function POST(request: Request) {
       file_type: file.type || null,
       file_size: file.size,
       uploaded_by: user!.id,
+      category,
     })
     .select('*')
     .single()

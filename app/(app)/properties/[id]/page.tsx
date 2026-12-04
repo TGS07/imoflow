@@ -13,6 +13,7 @@ import { PropertyConsultants } from '@/components/properties/PropertyConsultants
 import { SendEmailModal } from '@/components/leads/SendEmailModal'
 import { PhotoGallery } from '@/components/properties/PhotoGallery'
 import { DocumentList } from '@/components/shared/DocumentList'
+import { PropertyClosing } from '@/components/properties/PropertyClosing'
 
 const TYPES: { value: PropertyType; label: string }[] = [
   { value: 'apartamento', label: 'Apartamento' },
@@ -383,6 +384,12 @@ export default function PropertyPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <PropertySeller propertyId={id} seller={property.seller ?? null} onChange={fetchProperty} />
           <PropertyBuyer propertyId={id} buyer={property.buyer ?? null} status={property.status} onChange={fetchProperty} />
+          <PropertyClosing
+            propertyId={id}
+            cpcvDate={property.cpcv_date ?? null}
+            escrituraDate={property.escritura_date ?? null}
+            onDateChange={(field, value) => setProperty(p => p ? { ...p, [field]: value } : p)}
+          />
           <PropertyNegotiations propertyId={id} hasBuyer={!!property.buyer_id} onChange={fetchProperty} />
           <PropertyConsultants propertyId={id} consultants={property.property_consultants ?? []} onChange={fetchProperty} />
           <SuggestedBuyers propertyId={id} propertyTitle={property.title} propertyPrice={property.price} />

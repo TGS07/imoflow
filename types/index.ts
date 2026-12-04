@@ -175,6 +175,8 @@ export type Property = {
   photos: string[]
   notes: string | null
   idealista_url: string | null
+  cpcv_date?: string | null
+  escritura_date?: string | null
   visit_activity: PropertyVisitActivity | null
   seller_id: string | null
   buyer_id?: string | null
