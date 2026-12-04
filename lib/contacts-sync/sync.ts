@@ -43,63 +43,98 @@ export async function syncContacts(
     parsed.push(contact)
   }
 
+  // Pessoas desta agência que já vieram do iCloud, indexadas pelo UID do
+  // cartão. É a chave principal: muitos contactos não têm telefone nem email
+  // legíveis e, sem isto, eram criados outra vez a cada sincronização.
+  const byUid = new Map<string, { id: string; details: Record<string, unknown> | null }>()
+  for (let from = 0; ; from += 1000) {
+    const { data } = await supabase
+      .from('people')
+      .select('id, details, created_at')
+      .eq('agency_id', agencyId)
+      .not('details->>icloud_uid', 'is', null)
+      .order('created_at', { ascending: true })
+      .range(from, from + 999)
+    if (!data || data.length === 0) break
+    for (const row of data) {
+      const uid = (row.details as Record<string, unknown> | null)?.icloud_uid
+      if (typeof uid === 'string' && uid && !byUid.has(uid)) {
+        byUid.set(uid, { id: row.id, details: row.details as Record<string, unknown> | null })
+      }
+    }
+    if (data.length < 1000) break
+  }
+
   let processed = 0
 
   for (const contact of parsed) {
     const phone = contact.phones[0] ?? null
     const email = contact.emails[0] ?? null
 
-    let existingId: string | null = null
+    let existing: { id: string; details: Record<string, unknown> | null } | null =
+      contact.uid ? byUid.get(contact.uid) ?? null : null
 
-    if (phone) {
+    if (!existing && phone) {
       const { data } = await supabase
         .from('people')
-        .select('id')
+        .select('id, details')
         .eq('agency_id', agencyId)
         .eq('phone', phone)
         .limit(1)
-      if (data && data.length > 0) existingId = data[0].id
+      if (data && data.length > 0) existing = data[0]
     }
 
-    if (!existingId && email) {
+    if (!existing && email) {
       const { data } = await supabase
         .from('people')
-        .select('id')
+        .select('id, details')
         .eq('agency_id', agencyId)
         .eq('email', email)
         .limit(1)
-      if (data && data.length > 0) existingId = data[0].id
+      if (data && data.length > 0) existing = data[0]
     }
 
     const types = contact.siglas
       .map((s) => SIGLA_TO_TYPE[s])
       .filter(Boolean)
 
-    const upsertData: Record<string, unknown> = {
-      name: contact.fullName,
-      email,
-      phone,
-      address: contact.address,
-      source: 'icloud_sync',
-      details: {
-        icloud_uid: contact.uid,
-        synced_at: new Date().toISOString(),
-        ...(contact.notes ? { notes_icloud: contact.notes } : {}),
-      },
+    const details: Record<string, unknown> = {
+      ...(existing?.details ?? {}),
+      icloud_uid: contact.uid,
+      synced_at: new Date().toISOString(),
+      ...(contact.notes ? { notes_icloud: contact.notes } : {}),
     }
 
-    if (types.length > 0) upsertData.types = types
-    if (contact.birthday) upsertData.birthday = contact.birthday
+    // Só escreve o que o cartão traz: um campo vazio no iPhone não apaga o
+    // que foi preenchido no CRM.
+    const data: Record<string, unknown> = {
+      name: contact.fullName,
+      source: 'icloud_sync',
+      details,
+    }
+    if (phone) data.phone = phone
+    if (email) data.email = email
+    if (contact.address) data.address = contact.address
+    if (contact.birthday) data.birthday = contact.birthday
+    if (types.length > 0) data.types = types
 
-    if (existingId) {
-      await supabase
-        .from('people')
-        .update(upsertData)
-        .eq('id', existingId)
+    if (existing) {
+      const { error } = await supabase.from('people').update(data).eq('id', existing.id)
+      if (error) {
+        console.error(`contacts-sync: update ${existing.id} failed:`, error.message)
+        continue
+      }
     } else {
-      await supabase
+      const { data: created, error } = await supabase
         .from('people')
-        .insert({ ...upsertData, agency_id: agencyId })
+        .insert({ ...data, agency_id: agencyId, ...(contact.notes ? { notes: contact.notes } : {}) })
+        .select('id')
+        .single()
+      if (error) {
+        console.error('contacts-sync: insert failed:', error.message)
+        continue
+      }
+      if (contact.uid && created) byUid.set(contact.uid, { id: created.id, details })
     }
 
     processed++
