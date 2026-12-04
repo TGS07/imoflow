@@ -9,20 +9,37 @@ export interface ParsedContact {
   siglas: string[]
 }
 
+// Linhas do vCard já "desdobradas" (RFC 6350 §3.2: uma linha que começa por
+// espaço/tab continua a anterior). Os nomes das propriedades podem vir com
+// prefixo de grupo — o iPhone escreve muitos telefones e emails como
+// "item1.TEL;type=pref:…" — por isso o prefixo "xxx." é ignorado.
+function unfold(vcard: string): string {
+  return vcard.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n[ \t]/g, '')
+}
+
+function propRegex(field: string, flags: string): RegExp {
+  return new RegExp(`^(?:[A-Za-z0-9-]+\\.)?${field}[;:](.*)$`, flags)
+}
+
 function getField(vcard: string, field: string): string | null {
-  const regex = new RegExp(`^${field}[;:](.*)$`, 'im')
-  const match = vcard.match(regex)
+  const match = unfold(vcard).match(propRegex(field, 'im'))
   return match ? match[1].trim() : null
 }
 
 function getAllFields(vcard: string, field: string): string[] {
-  const regex = new RegExp(`^${field}[;:](.*)$`, 'gim')
+  const regex = propRegex(field, 'gim')
+  const text = unfold(vcard)
   const results: string[] = []
   let match
-  while ((match = regex.exec(vcard)) !== null) {
+  while ((match = regex.exec(text)) !== null) {
     results.push(match[1].trim())
   }
   return results
+}
+
+// Valores de texto vêm escapados: "\n" quebra de linha, "\," "\;" "\\"
+function unescapeText(s: string): string {
+  return s.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1')
 }
 
 function extractValue(line: string): string {
@@ -31,7 +48,7 @@ function extractValue(line: string): string {
 }
 
 function cleanStr(s: string): string {
-  return s.replace(/&#\d+;/g, '').replace(/[\r\n]/g, '').trim()
+  return unescapeText(s).replace(/&#\d+;/g, '').replace(/[\r\n]/g, '').trim()
 }
 
 function decodeName(vcard: string): string {
@@ -74,8 +91,8 @@ function parseEmails(vcard: string): string[] {
   const lines = getAllFields(vcard, 'EMAIL')
   return lines.map((l) => {
     const val = extractValue(l.includes(':') ? l : `:${l}`)
-    return val.toLowerCase()
-  }).filter(Boolean)
+    return val.replace(/^mailto:/i, '').trim().toLowerCase()
+  }).filter((e) => e.includes('@'))
 }
 
 function parseBirthday(vcard: string): string | null {
@@ -91,14 +108,17 @@ function parseAddress(vcard: string): string | null {
   const line = getField(vcard, 'ADR')
   if (!line) return null
   const val = extractValue(line.includes(':') ? line : `:${line}`)
-  const parts = val.split(';').map((p) => p.trim()).filter(Boolean)
+  const parts = val
+    .split(/(?<!\\);/)
+    .map((p) => unescapeText(p).replace(/\n/g, ', ').trim())
+    .filter(Boolean)
   return parts.length > 0 ? parts.join(', ') : null
 }
 
 function parseNotes(vcard: string): string | null {
   const line = getField(vcard, 'NOTE')
   if (!line) return null
-  return extractValue(line.includes(':') ? line : `:${line}`) || null
+  return unescapeText(extractValue(line.includes(':') ? line : `:${line}`)).trim() || null
 }
 
 function parseUid(vcard: string): string {
