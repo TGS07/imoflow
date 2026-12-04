@@ -14,6 +14,7 @@ type Document = {
   file_size: number | null
   created_at: string
   url: string | null
+  category?: string | null
 }
 
 type Props = {
@@ -61,7 +62,8 @@ export function DocumentList({ entityType, entityId }: Props) {
       const res = await fetch(`/api/documents?entity_type=${entityType}&entity_id=${entityId}`)
       if (!res.ok) return
       const data = await res.json() as Document[]
-      setDocuments(data)
+      // Os que pertencem a um quadro (CPCV, Escritura) aparecem lá, não aqui
+      setDocuments(data.filter(d => !d.category))
     } finally {
       setLoading(false)
     }
