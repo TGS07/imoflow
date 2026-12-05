@@ -168,8 +168,14 @@ function LeadCard({ lead, isDragging, onOpenContact, cardFields, appearance, onD
           <div className="kanban-card-avatar" style={{ background: avatarGradient(nameVal) }}>{initials}</div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="kanban-card-name" title={nameVal}>{nameVal}</div>
+            {/* Etiquetas por baixo do nome: ao lado, com 2–3 tipos, roubavam
+                a largura toda e o nome ficava invisível. */}
+            {lead.people?.types && lead.people.types.length > 0 && (
+              <div style={{ marginTop: 3 }}>
+                <ContactTypeChips types={lead.people.types} size={8} />
+              </div>
+            )}
           </div>
-          {lead.people?.types && <ContactTypeChips types={lead.people.types} size={8} />}
           <div className="kanban-card-actions">
             <button onClick={duplicateCard} disabled={duplicating} onMouseEnter={() => onHoverEnd?.()} title="Duplicar card" className="icon-btn" style={{ width: 20, height: 20, flexShrink: 0 }}>
               <Icon name="form" size={12} />
