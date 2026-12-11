@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import type { InteractionOutcome } from '@/types'
 import { OUTCOMES_BY_TYPE, CONTACT_INTERACTION_TYPES, daysUntil } from '@/lib/contacts/engagement'
-import { completeNextCallActivity } from '@/lib/calendar/next-call-activity'
+import { completeNextCallActivity, syncNextCallActivity, todayLisbon } from '@/lib/calendar/next-call-activity'
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -52,6 +52,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   await supabase.from('people').update(personUpdate).eq('id', id)
   if ('next_call_at' in personUpdate) await completeNextCallActivity(supabase, id)
+
+  // Chamada sem resposta → volta a ligar amanhã, automaticamente: fica a
+  // próxima chamada do contacto (calendário + notificação + card a piscar no
+  // dia). Se já houver uma marcada para antes disso, mantém-se essa.
+  if (body.type === 'chamada' && outcome === 'nao_atendeu') {
+    const [y, m, d] = todayLisbon().split('-').map(Number)
+    const t = new Date(Date.UTC(y, m - 1, d + 1))
+    const tomorrow = t.toISOString().slice(0, 10)
+    const { data: person } = await supabase
+      .from('people')
+      .select('id, name, agency_id, assigned_to, phone, next_call_at')
+      .eq('id', id)
+      .single()
+    const current = person?.next_call_at ?? null
+    const keepCurrent = current && current.slice(0, 10) > todayLisbon() && current.slice(0, 10) <= tomorrow
+    if (person && !keepCurrent) {
+      const { error: nextErr } = await supabase.from('people').update({ next_call_at: tomorrow }).eq('id', id)
+      if (nextErr) console.error('Failed to schedule retry call:', nextErr.message)
+      else await syncNextCallActivity(supabase, person, tomorrow, null, user.id)
+    }
+  }
 
   return NextResponse.json(data, { status: 201 })
 }

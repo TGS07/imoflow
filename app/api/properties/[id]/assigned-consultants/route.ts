@@ -3,6 +3,7 @@
 // automática por zona em /api/properties/[id]/consultants.
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
+import { attachPropertyToPersonLeads, detachPropertyFromPersonLeads } from '@/lib/pipeline/sync-person-property'
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -23,6 +24,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  await attachPropertyToPersonLeads(supabase, body.person_id, id)
   return NextResponse.json(data, { status: 201 })
 }
 
@@ -36,6 +38,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const personId = searchParams.get('person_id')
   if (!personId) return NextResponse.json({ error: 'person_id em falta' }, { status: 400 })
 
+  const { data: profile } = await supabase.from('users').select('agency_id').eq('id', user.id).single()
+  if (!profile) return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
+
   const { error } = await supabase
     .from('property_consultants')
     .delete()
@@ -43,5 +48,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     .eq('person_id', personId)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  await detachPropertyFromPersonLeads(supabase, profile.agency_id, personId, id)
   return NextResponse.json({ success: true })
 }

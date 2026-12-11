@@ -30,6 +30,8 @@ export type LeadSummary = {
   pipeline_stages?: { name: string; color: string; is_won: boolean; is_lost: boolean }
   pipelines?: { name: string } | null
   stage_recurring_days?: number | null
+  property_id?: string | null
+  properties?: PropertyRef | null
 }
 
 type PropertyRef = { id: string; title: string; status: string; price: number | null; reference: string | null; visit_activity?: PropertyVisitActivity | null }
@@ -395,6 +397,23 @@ export function ContactDetailPanel({ personId, embedded = false, onClose, onChan
     for (const p of [...seller, ...buyer, ...consultant]) byId.set(p.id, p)
     return [...byId.values()]
   })()
+  // Todos os imóveis ligados a este contacto, venham de onde vierem
+  // (vendedor, comprador, consultor ou card de pipeline) — com o papel de
+  // cada ligação. É a vista única para o imóvel aparecer igual em todo o lado.
+  const linkedProperties: { property: PropertyRef; roles: string[] }[] = (() => {
+    const byId = new Map<string, { property: PropertyRef; roles: string[] }>()
+    const add = (p: PropertyRef | null | undefined, role: string) => {
+      if (!p) return
+      const entry = byId.get(p.id) ?? { property: p, roles: [] }
+      if (!entry.roles.includes(role)) entry.roles.push(role)
+      byId.set(p.id, entry)
+    }
+    for (const p of person.properties_as_seller ?? []) add(p, 'Vendedor')
+    for (const p of person.properties_as_buyer ?? []) add(p, 'Comprador')
+    for (const pc of person.property_consultants ?? []) add(pc.properties, 'Consultor')
+    for (const l of person.leads ?? []) add(l.properties, l.pipelines?.name ? `Pipeline · ${l.pipelines.name}` : 'Pipeline')
+    return [...byId.values()]
+  })()
   const age = person.birthday ? Math.floor((Date.now() - new Date(person.birthday).getTime()) / (365.25 * 24 * 3600 * 1000)) : null
 
   const activeTypes = person.types ?? []
@@ -580,15 +599,20 @@ export function ContactDetailPanel({ personId, embedded = false, onClose, onChan
               <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--muted)', marginTop: 10 }}>Aparecem no card da pipeline quando o campo «Características» está ativo nessa pipeline.</div>
             </div>
 
-            {candidateProperties.length > 0 && (
+            {linkedProperties.length > 0 && (
               <div className="card" style={{ padding: 24 }}>
-                {cardTitle('Estado dos imóveis')}
+                {cardTitle('Imóveis associados')}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {candidateProperties.map(p => (
+                  {linkedProperties.map(({ property: p, roles }) => (
                     <div key={p.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <Link href={`/properties/${p.id}`} style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--text)', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {p.reference ? `${p.reference} — ` : ''}{p.title}
                       </Link>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        {roles.map(r => (
+                          <span key={r} style={{ fontSize: 'var(--fs-2xs)', padding: '1px 7px', borderRadius: 999, border: '1px solid var(--border)', color: 'var(--muted)' }}>{r}</span>
+                        ))}
+                      </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                         {VISIT_ACTIVITY.map(v => {
                           const active = p.visit_activity === v.key
@@ -930,7 +954,7 @@ export function ContactDetailPanel({ personId, embedded = false, onClose, onChan
               <ContactIdealistaPreferences personId={id} defaultZone={person.details?.search_zone} />
             )}
 
-            {showSeller && (
+            {(showSeller || (person.properties_as_seller ?? []).length > 0) && (
               <SellerProperties personId={id} properties={person.properties_as_seller ?? []} onChange={fetchPerson} />
             )}
 
@@ -952,7 +976,7 @@ export function ContactDetailPanel({ personId, embedded = false, onClose, onChan
               </div>
             )}
 
-            {showConsultant && (
+            {(showConsultant || (person.property_consultants ?? []).length > 0) && (
               <ConsultantProperties
                 personId={id}
                 associations={(person.property_consultants ?? []).map(pc => ({ id: pc.id, property: pc.properties }))}
