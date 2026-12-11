@@ -14,6 +14,8 @@ type AgencyData = {
   followup_second_days: number
   whatsapp_configured?: boolean
   feed_token?: string | null
+  lead_sms_phones?: string[]
+  sms_configured?: boolean
 }
 
 export default function AgencySettingsPage() {
@@ -22,6 +24,7 @@ export default function AgencySettingsPage() {
   const [replyTo, setReplyTo] = useState('')
   const [firstDays, setFirstDays] = useState('7')
   const [secondDays, setSecondDays] = useState('30')
+  const [smsPhones, setSmsPhones] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -40,6 +43,7 @@ export default function AgencySettingsPage() {
         setFirstDays(String(d.followup_first_days ?? 7))
         setSecondDays(String(d.followup_second_days ?? 30))
         setFeedToken(d.feed_token ?? null)
+        setSmsPhones((d.lead_sms_phones ?? []).join(', '))
       })
       .catch(() => setError('Erro ao carregar dados da agência.'))
       .finally(() => setLoading(false))
@@ -59,6 +63,7 @@ export default function AgencySettingsPage() {
           email_reply_to: replyTo.trim() || null,
           followup_first_days: Number(firstDays) || 7,
           followup_second_days: Number(secondDays) || 30,
+          lead_sms_phones: smsPhones,
         }),
       })
       if (res.ok) {
@@ -169,6 +174,24 @@ export default function AgencySettingsPage() {
                 <input className="input" type="number" min={1} max={365} value={secondDays} onChange={e => setSecondDays(e.target.value)} />
               </div>
             </div>
+          </div>
+
+          <div style={{ paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+            <label className="label">SMS quando entra uma lead</label>
+            <p style={{ fontSize: 11, color: 'var(--muted)', margin: '4px 0 12px' }}>
+              Sempre que chega uma lead de fora (campanhas, formulários), enviamos um SMS para estes números. Separa vários números com vírgulas. As leads criadas à mão não enviam SMS.
+            </p>
+            <input
+              className="input"
+              value={smsPhones}
+              onChange={e => setSmsPhones(e.target.value)}
+              placeholder="912 345 678, 934 567 890"
+            />
+            {agency && !agency.sms_configured && (
+              <p style={{ fontSize: 11, color: 'var(--gold)', marginTop: 5 }}>
+                O telemóvel de envio ainda não está ligado. Os números ficam guardados e os SMS começam quando estiver.
+              </p>
+            )}
           </div>
 
           {error && <div style={{ fontSize: 12, color: 'var(--red)' }}>{error}</div>}

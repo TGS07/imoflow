@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { createNotification } from '@/lib/notifications'
+import { isSmsConfigured, sendSms } from '@/lib/sms/gateway'
 import { triggerAutomations } from '@/lib/automations/engine'
 import { normalizePhone } from '@/lib/whatsapp/utils'
 import { pickDistributionTarget } from '@/lib/inbound/distribute'
@@ -281,6 +282,17 @@ export async function POST(request: Request) {
   }
 
   const created = results.filter(r => !r.duplicate).length
+
+  // SMS de aviso (telemóvel com SMS Gateway) para os números da conta que recebeu
+  if (created > 0 && isSmsConfigured()) {
+    const { data: agency } = await supabase.from('agencies').select('name, lead_sms_phones').eq('id', agencyId).maybeSingle()
+    const phones = (agency?.lead_sms_phones ?? []) as string[]
+    if (phones.length > 0) {
+      const parts = [name, lead.phone || phone, lead.email].filter(Boolean)
+      const text = `Nova lead (${agency?.name ?? 'ImoFlow'}): ${parts.join(' · ')}${lead.zone ? ` · ${lead.zone}` : ''}`
+      await sendSms(phones, text)
+    }
+  }
   await supabase
     .from('lead_webhooks')
     .update({ lead_count: webhook.lead_count + created, last_used_at: new Date().toISOString() })
