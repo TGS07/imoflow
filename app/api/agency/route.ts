@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { isWhatsAppConfigured } from '@/lib/whatsapp/send'
+import { isSmsConfigured, normalizePhone } from '@/lib/sms/gateway'
 
 export async function GET() {
   const supabase = await createClient()
@@ -16,12 +17,12 @@ export async function GET() {
 
   const { data, error } = await supabase
     .from('agencies')
-    .select('id, name, email, logo_url, email_from_name, email_reply_to, followup_first_days, followup_second_days, onboarding_completed, onboarding_state, feed_token')
+    .select('id, name, email, logo_url, email_from_name, email_reply_to, followup_first_days, followup_second_days, onboarding_completed, onboarding_state, feed_token, lead_sms_phones')
     .eq('id', profile.agency_id)
     .single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ ...data, whatsapp_configured: isWhatsAppConfigured() })
+  return NextResponse.json({ ...data, whatsapp_configured: isWhatsAppConfigured(), sms_configured: isSmsConfigured() })
 }
 
 export async function PATCH(request: Request) {
@@ -44,6 +45,7 @@ export async function PATCH(request: Request) {
     email_reply_to?: string | null
     followup_first_days?: number
     followup_second_days?: number
+    lead_sms_phones?: string[] | string
   }
   try {
     body = await request.json()
@@ -51,7 +53,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
 
-  const updates: Record<string, string | number | null> = {}
+  const updates: Record<string, string | number | null | string[]> = {}
   if ('name' in body) {
     const name = body.name?.trim() || ''
     if (!name || name.length > 200) {
@@ -87,6 +89,19 @@ export async function PATCH(request: Request) {
     updates.followup_second_days = n
   }
 
+  if ('lead_sms_phones' in body) {
+    const raw = Array.isArray(body.lead_sms_phones) ? body.lead_sms_phones : String(body.lead_sms_phones ?? '').split(/[,;\n]/)
+    const phones: string[] = []
+    for (const r of raw) {
+      if (!String(r).trim()) continue
+      const n = normalizePhone(String(r))
+      if (!n) return NextResponse.json({ error: `Número inválido: ${r}` }, { status: 400 })
+      if (!phones.includes(n)) phones.push(n)
+    }
+    if (phones.length > 5) return NextResponse.json({ error: 'Máximo 5 números' }, { status: 400 })
+    updates.lead_sms_phones = phones
+  }
+
   if (Object.keys(updates).length === 0) {
     return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 })
   }
@@ -95,7 +110,7 @@ export async function PATCH(request: Request) {
     .from('agencies')
     .update(updates)
     .eq('id', profile.agency_id)
-    .select('id, name, email, logo_url, email_from_name, email_reply_to, followup_first_days, followup_second_days, onboarding_completed, onboarding_state, feed_token')
+    .select('id, name, email, logo_url, email_from_name, email_reply_to, followup_first_days, followup_second_days, onboarding_completed, onboarding_state, feed_token, lead_sms_phones')
     .single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
