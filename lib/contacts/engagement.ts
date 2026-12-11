@@ -64,7 +64,8 @@ export const TRAIT_SUGGESTIONS = [
   'Sensível ao preço',
 ]
 
-export const NEXT_CALL_PRESETS = [1, 2, 3, 7, 14, 30]
+// 0 = hoje
+export const NEXT_CALL_PRESETS = [0, 1, 2, 3, 7, 14, 30]
 
 function startOfToday(): Date {
   const d = new Date()

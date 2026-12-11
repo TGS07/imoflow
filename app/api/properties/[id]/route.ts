@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
+import { attachPropertyToPersonLeads, detachPropertyFromPersonLeads } from '@/lib/pipeline/sync-person-property'
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -30,6 +31,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = await request.json()
+  const touchesPeople = 'seller_id' in body || 'buyer_id' in body
+
+  // Estado anterior do vendedor/comprador, para sincronizar os cards da
+  // pipeline de quem entra e de quem sai.
+  const { data: before } = touchesPeople
+    ? await supabase.from('properties').select('seller_id, buyer_id, agency_id').eq('id', id).maybeSingle()
+    : { data: null }
+
   const { data, error } = await supabase
     .from('properties')
     .update(body)
@@ -38,6 +47,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  if (before) {
+    for (const key of ['seller_id', 'buyer_id'] as const) {
+      if (!(key in body) || before[key] === data[key]) continue
+      await detachPropertyFromPersonLeads(supabase, before.agency_id, before[key], id)
+      await attachPropertyToPersonLeads(supabase, data[key], id)
+    }
+  }
+
   return NextResponse.json(data)
 }
 

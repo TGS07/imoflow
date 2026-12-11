@@ -76,10 +76,10 @@ export function ContactEngagementBar({ personId, temperature, nextCallAt, onChan
           fica cortado pelo cartão/painel onde está. */}
       {pickerOpen && (
         <div style={{ flexBasis: '100%', padding: 12, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--item-bg)', display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div className="section-label">Ligar daqui a…</div>
+          <div className="section-label">Ligar…</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {NEXT_CALL_PRESETS.map(n => (
-              <button key={n} type="button" className="chip" onClick={() => setNextCall(dateInDays(n))}>{n} dia{n > 1 ? 's' : ''}</button>
+              <button key={n} type="button" className="chip" onClick={() => setNextCall(dateInDays(n))}>{n === 0 ? 'Hoje' : n === 1 ? 'Amanhã' : `Daqui a ${n} dias`}</button>
             ))}
           </div>
           <form
