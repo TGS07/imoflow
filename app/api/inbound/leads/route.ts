@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { createNotification } from '@/lib/notifications'
 import { triggerAutomations } from '@/lib/automations/engine'
 import { normalizePhone } from '@/lib/whatsapp/utils'
+import { pickDistributionTarget } from '@/lib/inbound/distribute'
 import { parseInboundLead, mapLeadSource, buildLeadNotes, isMetaTestLead, matchRoutingRules, sanitizeRoutingRules } from '@/lib/inbound/parse-lead'
 
 // Entrada de leads de parceiros (formulários do Instagram, sites, Make,
@@ -23,7 +24,10 @@ type Webhook = {
   is_active: boolean
   lead_count: number
   routing_rules: unknown
+  distribution_group: string | null
 }
+
+const WEBHOOK_COLUMNS = 'id, agency_id, name, pipeline_id, stage_id, assigned_to, is_active, lead_count, routing_rules, distribution_group'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -63,7 +67,7 @@ async function findWebhook(key: string | null): Promise<Webhook | null> {
   const supabase = createServiceClient()
   const { data } = await supabase
     .from('lead_webhooks')
-    .select('id, agency_id, name, pipeline_id, stage_id, assigned_to, is_active, lead_count, routing_rules')
+    .select(WEBHOOK_COLUMNS)
     .eq('token', key)
     .maybeSingle()
   return data && data.is_active ? (data as Webhook) : null
@@ -102,7 +106,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const key = readKey(request)
-  const webhook = await findWebhook(key)
+  let webhook = await findWebhook(key)
   if (!webhook) return json({ success: false, error: 'Chave inválida ou ligação desativada.' }, 401)
   if (!checkRateLimit(webhook.id)) return json({ success: false, error: 'Demasiados pedidos. Tente mais tarde.' }, 429)
 
@@ -119,8 +123,12 @@ export async function POST(request: Request) {
   if (!lead.phone && !lead.email) return json({ success: false, error: 'Email inválido.' }, 422)
 
   const supabase = createServiceClient()
-  const agencyId = webhook.agency_id
   const phone = lead.phone ? normalizePhone(lead.phone) : null
+  // Ligação num grupo de divisão (ex.: SATUS3 + Carolina) → a lead pode ir
+  // para outra conta do grupo; a partir daqui tudo usa a ligação de destino.
+  const receivedViaId = webhook.id
+  webhook = await pickDistributionTarget(supabase, webhook, WEBHOOK_COLUMNS, { email: lead.email, phone })
+  const agencyId = webhook.agency_id
   const name = lead.name ?? lead.email ?? (lead.phone as string)
   const notes = buildLeadNotes(lead)
 
@@ -277,6 +285,9 @@ export async function POST(request: Request) {
     .from('lead_webhooks')
     .update({ lead_count: webhook.lead_count + created, last_used_at: new Date().toISOString() })
     .eq('id', webhook.id)
+  if (receivedViaId !== webhook.id) {
+    await supabase.from('lead_webhooks').update({ last_used_at: new Date().toISOString() }).eq('id', receivedViaId)
+  }
 
   // lead_id/pipeline_id/duplicate do 1.º destino (compatível com a resposta antiga)
   const first = results[0]
