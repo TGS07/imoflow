@@ -125,7 +125,7 @@ export async function GET(request: Request) {
     }))
 
     // Por fonte
-    const VALID_SOURCES = new Set<string>(['site', 'instagram', 'facebook', 'referencia', 'outro'])
+    const VALID_SOURCES = new Set<string>(['manual', 'site', 'instagram', 'facebook', 'referencia', 'outro'])
     const sourceCounts = new Map<LeadSource, number>()
     for (const lead of (sourceResult.data ?? [])) {
       const src: LeadSource = VALID_SOURCES.has(lead.source as string)

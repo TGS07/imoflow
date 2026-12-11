@@ -15,6 +15,7 @@ type Props = {
 }
 
 const SOURCES: { value: LeadSource; label: string }[] = [
+  { value: 'manual', label: '✍️ Manual' },
   { value: 'site', label: '🌐 Site' },
   { value: 'instagram', label: '📱 Instagram' },
   { value: 'facebook', label: '📘 Facebook' },
@@ -37,7 +38,7 @@ export function NewLeadModal({ onClose, onCreated, initialPerson, initialValues,
     name: initialPerson?.name ?? '',
     email: initialPerson?.email ?? '',
     phone: initialPerson?.phone ?? '',
-    source: 'site' as LeadSource,
+    source: 'manual' as LeadSource,
     zone: initialValues?.zone ?? '',
     typology: initialValues?.typology ?? '',
     budget: initialValues?.budget != null ? String(initialValues.budget) : '',

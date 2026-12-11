@@ -15,6 +15,7 @@ const PERIOD_OPTIONS: { value: ReportPeriod; label: string }[] = [
 ]
 
 const SOURCE_LABELS: Record<string, string> = {
+  manual: 'Manual',
   site: 'Site',
   instagram: 'Instagram',
   facebook: 'Facebook',

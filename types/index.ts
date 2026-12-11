@@ -184,7 +184,7 @@ export type Property = {
   created_at: string
 }
 
-export type LeadSource = 'site' | 'instagram' | 'facebook' | 'referencia' | 'outro'
+export type LeadSource = 'manual' | 'site' | 'instagram' | 'facebook' | 'referencia' | 'outro'
 
 export type Lead = {
   id: string
