@@ -5,7 +5,7 @@ import { isSmsConfigured, sendSms } from '@/lib/sms/gateway'
 import { triggerAutomations } from '@/lib/automations/engine'
 import { normalizePhone } from '@/lib/whatsapp/utils'
 import { pickDistributionTarget } from '@/lib/inbound/distribute'
-import { parseInboundLead, mapLeadSource, buildLeadNotes, isMetaTestLead, matchRoutingRules, sanitizeRoutingRules } from '@/lib/inbound/parse-lead'
+import { parseInboundLead, mapLeadSource, buildLeadNotes, buildLeadSms, isMetaTestLead, matchRoutingRules, sanitizeRoutingRules } from '@/lib/inbound/parse-lead'
 
 // Entrada de leads de parceiros (formulários do Instagram, sites, Make,
 // Zapier…). Autenticação pela chave de uma ligação criada em
@@ -288,9 +288,7 @@ export async function POST(request: Request) {
     const { data: agency } = await supabase.from('agencies').select('name, lead_sms_phones').eq('id', agencyId).maybeSingle()
     const phones = (agency?.lead_sms_phones ?? []) as string[]
     if (phones.length > 0) {
-      const parts = [name, lead.phone || phone, lead.email].filter(Boolean)
-      const text = `Nova lead (${agency?.name ?? 'ImoFlow'}): ${parts.join(' · ')}${lead.zone ? ` · ${lead.zone}` : ''}`
-      await sendSms(phones, text)
+      await sendSms(phones, buildLeadSms(lead, { agencyName: agency?.name ?? 'ImoFlow', name, phone }))
     }
   }
   await supabase

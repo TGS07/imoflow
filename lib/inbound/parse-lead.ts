@@ -228,6 +228,29 @@ export function buildLeadNotes(lead: InboundLead): string {
   return lines.join('\n').trim().slice(0, 4000)
 }
 
+// Texto do SMS de aviso: quem é, como contactar, de onde veio e o que quer.
+export function buildLeadSms(lead: InboundLead, opts: { agencyName: string; name: string; phone: string | null }): string {
+  const lines: string[] = [`Nova lead - ${opts.agencyName}`, `Nome: ${opts.name}`]
+  const tel = lead.phone || opts.phone
+  if (tel) lines.push(`Tel: ${tel}`)
+  if (lead.email) lines.push(`Email: ${lead.email}`)
+  if (lead.source) {
+    const label = SOURCE_LABELS[mapLeadSource(lead.source)]
+    const generic = /^(ig|fb|instagram|facebook|meta|site|web)$/i.test(lead.source.trim())
+    lines.push(`Origem: ${label ? (generic ? label : `${label} (${lead.source})`) : fieldValue(lead.source)}`)
+  }
+  // IDs numéricos de campanha (Meta) não dizem nada a ninguém
+  if (lead.campaign && !/^\d+$/.test(lead.campaign.trim())) lines.push(`Campanha: ${cleanCampaign(lead.campaign)}`)
+  if (lead.message) {
+    lines.push(`Interesse: ${lead.message.replace(/\s+/g, ' ').trim().slice(0, 300)}`)
+  } else {
+    const interest = [lead.typology, lead.zone].filter(Boolean).join(' · ')
+    if (interest) lines.push(`Interesse: ${interest}`)
+    for (const [k, v] of lead.extras.slice(0, 4)) lines.push(`${fieldLabel(k)}: ${fieldValue(v)}`)
+  }
+  return lines.join('\n').slice(0, 600)
+}
+
 // ── Encaminhamento automático ────────────────────────────────────────────────
 // Cada ligação pode ter regras: «se o campo X contém Y → pipeline/fase Z».
 // Ex.: interesse contém "comprar" → pipeline Comprador, fase Leads.
