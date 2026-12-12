@@ -179,7 +179,7 @@ export default function AgencySettingsPage() {
           <div style={{ paddingTop: 16, borderTop: '1px solid var(--border)' }}>
             <label className="label">SMS quando entra uma lead</label>
             <p style={{ fontSize: 11, color: 'var(--muted)', margin: '4px 0 12px' }}>
-              Sempre que chega uma lead de fora (campanhas, formulários), enviamos um SMS para estes números. Separa vários números com vírgulas. As leads criadas à mão não enviam SMS.
+              Sempre que chega uma lead de fora (campanhas, formulários), enviamos um SMS para estes números (máximo 2, separados por vírgula — ambos recebem). As leads criadas à mão não enviam SMS.
             </p>
             <input
               className="input"

@@ -98,7 +98,7 @@ export async function PATCH(request: Request) {
       if (!n) return NextResponse.json({ error: `Número inválido: ${r}` }, { status: 400 })
       if (!phones.includes(n)) phones.push(n)
     }
-    if (phones.length > 5) return NextResponse.json({ error: 'Máximo 5 números' }, { status: 400 })
+    if (phones.length > 2) return NextResponse.json({ error: 'Máximo 2 números' }, { status: 400 })
     updates.lead_sms_phones = phones
   }
 
